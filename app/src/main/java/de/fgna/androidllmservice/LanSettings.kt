@@ -17,9 +17,10 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun LanSettings(provider: LanInferenceProvider, tr: (String, String) -> String) {
-    var url by remember { mutableStateOf("") }
+    var url by remember { mutableStateOf(provider.savedBaseUrl()) }
     var model by remember { mutableStateOf(provider.profile().modelName) }
-    var fingerprint by remember { mutableStateOf("") }
+    var fingerprint by remember { mutableStateOf(provider.savedFingerprint()) }
+    var tokenSaved by remember { mutableStateOf(provider.hasSavedToken()) }
     var token by remember { mutableStateOf("") }
     var ready by remember { mutableStateOf(provider.profile().ready) }
     var status by remember { mutableStateOf("") }
@@ -29,12 +30,12 @@ internal fun LanSettings(provider: LanInferenceProvider, tr: (String, String) ->
         Text(if (ready) tr("Netzwerkprofil konfiguriert", "Network profile configured") else tr("Nicht konfiguriert", "Not configured"))
         OutlinedTextField(url, { url = it }, modifier = Modifier.fillMaxWidth(), label = { Text("HTTPS URL") }, singleLine = true)
         OutlinedTextField(model, { model = it }, modifier = Modifier.fillMaxWidth(), label = { Text(tr("Modell-ID", "Model ID")) }, singleLine = true)
-        OutlinedTextField(token, { token = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Bearer token") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+        OutlinedTextField(token, { token = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Bearer token") }, placeholder = { if (tokenSaved) Text("********") }, supportingText = { if (tokenSaved) Text(tr("Gespeichert. Nur zum Ändern eingeben; bei neuer URL oder neuem Zertifikat erneut eingeben.", "Saved. Leave blank to keep; re-enter for a new URL or certificate.")) }, singleLine = true, visualTransformation = PasswordVisualTransformation())
         OutlinedTextField(fingerprint, { fingerprint = it }, modifier = Modifier.fillMaxWidth(), label = { Text("SHA-256 certificate fingerprint") }, supportingText = { Text(tr("Optional für private Zertifikate; aus vertrauenswürdiger Quelle übernehmen.", "Optional for private certificates; copy from a trusted source.")) })
-        Button(enabled = !busy && url.isNotBlank() && model.isNotBlank() && token.isNotBlank(), onClick = {
+        Button(enabled = !busy && url.isNotBlank() && model.isNotBlank() && (token.isNotBlank() || tokenSaved), onClick = {
             val result = runCatching { provider.configure(url, model, token, fingerprint) }
             status = if (result.isSuccess) tr("Gespeichert", "Saved") else tr("Konfiguration fehlgeschlagen", "Configuration failed")
-            if (result.isSuccess) token = ""
+            if (result.isSuccess) { token = ""; tokenSaved = provider.hasSavedToken() }
             ready = provider.profile().ready
         }) { Text(tr("Speichern", "Save")) }
         Button(enabled = ready && !busy, onClick = {
