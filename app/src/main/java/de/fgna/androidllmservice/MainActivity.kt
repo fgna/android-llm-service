@@ -60,6 +60,7 @@ class MainActivity : ComponentActivity() {
                         networkGrant = NetworkClientGrant(this@MainActivity),
                         lanProvider = LanInferenceProvider(this@MainActivity),
                         agentProvider = LanInferenceProvider(this@MainActivity, agent = true),
+                        webProvider = LanInferenceProvider(this@MainActivity, web = true),
                     )
                 }
             }
@@ -98,6 +99,7 @@ private fun AppScreen(
     networkGrant: NetworkClientGrant,
     lanProvider: LanInferenceProvider,
     agentProvider: LanInferenceProvider,
+    webProvider: LanInferenceProvider,
     onRegisterModel: (Uri, (Result<RegisteredModel>) -> Unit) -> Unit,
     onClearModel: ((() -> Unit) -> Unit),
     onGenerate: (RegisteredModel, String, (Result<GenerationResult>) -> Unit) -> Unit,
@@ -201,6 +203,9 @@ private fun AppScreen(
                     HorizontalDivider()
                     LlmSectionLabel("Pydantic AI · GitHub")
                     LanSettings(agentProvider, ::tr)
+                    HorizontalDivider()
+                    LlmSectionLabel("Pydantic AI · Web")
+                    LanSettings(webProvider, ::tr)
                     Text(tr("LocalChat darf Prompts an die konfigurierten Netzwerkserver senden.", "LocalChat may send prompts to the configured network servers."))
                     OutlinedButton(onClick = {
                         if (networkGranted) {
