@@ -22,4 +22,6 @@ interface ILlmService {
         String prompt,
         ILlmResultCallback callback
     );
+    String getAgentCapabilitiesJson();
+    void generateWithCapabilities(String requestId, String profileId, String prompt, String capabilitiesJson, ILlmResultCallback callback);
 }
