@@ -2,13 +2,40 @@ import json
 import subprocess
 import unittest
 from unittest.mock import Mock
-from bridge import validate, parse_output, generate
+from bridge import validate, parse_output, generate, authorized, handler
+from http.server import ThreadingHTTPServer
+from urllib.request import urlopen, Request
+from urllib.error import HTTPError
+from threading import Thread
 
 MODEL = "local/qwen"
 def event(text):
     return json.dumps({"type":"text","part":{"type":"text","text":text}})
 
 class BridgeTest(unittest.TestCase):
+    def test_authentication(self):
+        token = "a" * 64
+        self.assertTrue(authorized("Bearer " + token, token))
+        self.assertFalse(authorized(None, token))
+        self.assertFalse(authorized("Bearer wrong", token))
+        self.assertFalse(authorized("Basic " + token, token))
+    def test_http_authentication(self):
+        token = "a" * 64
+        with ThreadingHTTPServer(("127.0.0.1", 0), handler(MODEL, "/tmp", 1, token)) as server:
+            thread = Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                base = "http://127.0.0.1:" + str(server.server_port)
+                for path, data in (("/v1/models", None), ("/v1/chat/completions", b"{}")):
+                    with self.assertRaises(HTTPError) as error:
+                        urlopen(Request(base + path, data=data), timeout=3)
+                    self.assertEqual(error.exception.code, 401)
+                    error.exception.close()
+                with urlopen(Request(base + "/v1/models", headers={"Authorization": "Bearer " + token}), timeout=3) as response:
+                    self.assertEqual(json.load(response)["data"][0]["id"], MODEL)
+            finally:
+                server.shutdown()
+                thread.join()
     def test_request(self):
         self.assertEqual(validate({"model":MODEL,"stream":False,"messages":[{"role":"user","content":"hello"}]}, MODEL), "hello")
     def test_invalid_requests(self):
