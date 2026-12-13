@@ -11,6 +11,10 @@
         android:name="de.fgna.androidllmservice.permission.BIND_LLM_SERVICE"
         android:protectionLevel="normal" />
 
+    <queries>
+        <package android:name="de.fgna.localchat" />
+    </queries>
+
     <application
         android:allowBackup="false"
         android:icon="@drawable/ic_launcher"
