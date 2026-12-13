@@ -1,0 +1,55 @@
+package de.fgna.androidllmservice
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import kotlinx.coroutines.launch
+
+@Composable
+internal fun LanSettings(provider: LanInferenceProvider, tr: (String, String) -> String) {
+    var url by remember { mutableStateOf("") }
+    var model by remember { mutableStateOf(provider.profile().modelName) }
+    var token by remember { mutableStateOf("") }
+    var ready by remember { mutableStateOf(provider.profile().ready) }
+    var status by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    Column {
+        Text(if (ready) tr("Netzwerkprofil konfiguriert", "Network profile configured") else tr("Nicht konfiguriert", "Not configured"))
+        OutlinedTextField(url, { url = it }, modifier = Modifier.fillMaxWidth(), label = { Text("HTTPS URL") }, singleLine = true)
+        OutlinedTextField(model, { model = it }, modifier = Modifier.fillMaxWidth(), label = { Text(tr("Modell-ID", "Model ID")) }, singleLine = true)
+        OutlinedTextField(token, { token = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Bearer token") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+        Button(enabled = !busy && url.isNotBlank() && model.isNotBlank() && token.isNotBlank(), onClick = {
+            val result = runCatching { provider.configure(url, model, token) }
+            status = if (result.isSuccess) tr("Gespeichert", "Saved") else tr("Konfiguration fehlgeschlagen", "Configuration failed")
+            if (result.isSuccess) token = ""
+            ready = provider.profile().ready
+        }) { Text(tr("Speichern", "Save")) }
+        Button(enabled = ready && !busy, onClick = {
+            busy = true
+            scope.launch {
+                try {
+                    val result = provider.generate("Reply with OK.")
+                    status = tr("Test erfolgreich", "Test passed") + " (" + result.generationMillis + " ms)"
+                } catch (failure: kotlinx.coroutines.CancellationException) {
+                    throw failure
+                } catch (_: Exception) {
+                    status = tr("Verbindungstest fehlgeschlagen", "Connection test failed")
+                } finally {
+                    busy = false
+                }
+            }
+        }) { Text(tr("Verbindung testen", "Test connection")) }
+        if (status.isNotBlank()) Text(status)
+    }
+}
