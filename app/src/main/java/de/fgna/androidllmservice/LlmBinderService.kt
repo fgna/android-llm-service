@@ -95,6 +95,25 @@ class LlmBinderService : Service() {
             )
         }
 
+        override fun getAgentCapabilitiesJson(): String {
+            if (!canUseNetworkProvider(Binder.getCallingUid())) throw SecurityException("Network access denied")
+            return kotlinx.coroutines.runBlocking { providers.agentCapabilitiesJson() }
+        }
+
+        override fun generateWithCapabilities(requestId: String?, profileId: String?, prompt: String?,
+            capabilitiesJson: String?, callback: ILlmResultCallback?) {
+            if (callback == null) return
+            val selected = runCatching { org.json.JSONArray(capabilitiesJson ?: "[]") }.getOrNull()
+            if (profileId != "agent" || selected == null || selected.length() > 1 ||
+                (0 until selected.length()).any { selected.opt(it) !is String }) {
+                safeError(callback, "INVALID_REQUEST", "Invalid capability selection")
+                return
+            }
+            startRequest(Binder.getCallingUid(), requestId, profileId, prompt,
+                RequestCallbacks({ result -> safeMetadataSuccess(callback, result) },
+                    { code, message -> safeError(callback, code, message) }), selected)
+        }
+
         override fun cancelRequest(requestId: String?): Boolean {
             val cleanRequestId = requestId?.trim().orEmpty()
             if (cleanRequestId.isBlank()) return false
@@ -172,6 +191,7 @@ class LlmBinderService : Service() {
         profileId: String?,
         prompt: String?,
         callbacks: RequestCallbacks,
+        capabilities: org.json.JSONArray? = null,
     ) {
         val cleanRequestId = requestId?.trim().orEmpty()
         val requestKey = RequestKey(callerUid, cleanRequestId)
@@ -207,7 +227,8 @@ class LlmBinderService : Service() {
                 if (provider.id != ProviderIds.ON_DEVICE && !canUseNetworkProvider(callerUid)) {
                     throw ProviderException("PROVIDER_ACCESS_DENIED", "Network provider access has been revoked.")
                 }
-                val result = provider.generate(cleanPrompt)
+                val result = if (capabilities != null && provider is LanInferenceProvider)
+                    provider.generateWithCapabilities(cleanPrompt, capabilities) else provider.generate(cleanPrompt)
                 if (requests.remove(requestKey, active)) {
                     callbacks.onSuccess(result)
                 }
