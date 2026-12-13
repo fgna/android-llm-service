@@ -57,7 +57,7 @@ internal fun LanSettings(provider: LanInferenceProvider, tr: (String, String) ->
     }
 }
 
-private fun lanDiagnostic(failure: Throwable): String {
+internal fun lanDiagnostic(failure: Throwable): String {
     val causes = generateSequence(failure) { it.cause }.take(8).toList()
     return when {
         causes.any { it is javax.net.ssl.SSLPeerUnverifiedException } -> "TLS peer identity verification failed"
@@ -70,7 +70,7 @@ private fun lanDiagnostic(failure: Throwable): String {
         causes.any { it is java.net.UnknownHostException } -> "Host lookup failed"
         causes.any { it is java.security.GeneralSecurityException } -> "Stored credential could not be decrypted"
         failure is ProviderException -> {
-            val httpStatus = Regex("HTTP (\\d{3})").find(failure.message.orEmpty())?.groupValues?.get(1)
+            val httpStatus = Regex("HTTP ([0-9]{3})\\b").find(failure.message.orEmpty())?.groupValues?.get(1)
             if (httpStatus != null) "HTTP $httpStatus" else failure.errorCode
         }
         else -> failure.javaClass.simpleName
