@@ -6,6 +6,15 @@ import org.junit.Test
 
 class NetworkSecurityTest {
     @Test
+    fun certificateFingerprintNormalization() {
+        val hex = "ab".repeat(32)
+        org.junit.Assert.assertEquals(hex, normalizeCertificateFingerprint(hex.uppercase().chunked(2).joinToString(":")))
+        listOf("", "ab", "z".repeat(64), "ab".repeat(33)).forEach {
+            assertTrue(runCatching { normalizeCertificateFingerprint(it) }.isFailure)
+        }
+    }
+
+    @Test
     fun acceptsHttpsEndpoints() {
         listOf("https://server.example", "https://server.example:8765/v1",
             "https://192.168.1.121:8765", "https://[::1]:8765").forEach {
