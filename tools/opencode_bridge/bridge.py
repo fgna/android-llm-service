@@ -1,6 +1,8 @@
 """Loopback-only experimental OpenCode chat bridge. Synthetic testing only."""
 import argparse
 import json
+import hmac
+import ssl
 import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -50,7 +52,13 @@ def generate(prompt, model, workspace, timeout, runner=subprocess.run):
     )
     return parse_output(result.stdout)
 
-def handler(model, workspace, timeout):
+def authorized(header, token):
+    return token is None or hmac.compare_digest(
+        (header or "").encode("utf-8"), ("Bearer " + token).encode("utf-8")
+    )
+
+
+def handler(model, workspace, timeout, token=None):
     lock = threading.Lock()
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -62,12 +70,21 @@ def handler(model, workspace, timeout):
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+        def check_auth(self):
+            if authorized(self.headers.get("Authorization"), token):
+                return True
+            self.reply(401, {"error": "Unauthorized"})
+            return False
         def do_GET(self):
+            if not self.check_auth():
+                return
             if self.path == "/v1/models":
                 self.reply(200, {"data": [{"id": model}]})
             else:
                 self.reply(404, {"error": "Not found"})
         def do_POST(self):
+            if not self.check_auth():
+                return
             if self.path != "/v1/chat/completions":
                 self.reply(404, {"error": "Not found"})
                 return
@@ -97,13 +114,32 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", required=True)
     parser.add_argument("--workspace", required=True, type=Path)
+    parser.add_argument("--token-file", type=Path)
+    parser.add_argument("--tls-cert", type=Path)
+    parser.add_argument("--tls-key", type=Path)
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--timeout", type=int, default=90)
     parser.add_argument("--synthetic-only", action="store_true", required=True)
     args = parser.parse_args()
     if not args.workspace.is_dir() or not 1 <= args.timeout <= 110 or "/" not in args.model or args.model.startswith("-"):
         parser.error("Invalid workspace, timeout or provider/model")
-    with ThreadingHTTPServer(("127.0.0.1", args.port), handler(args.model, args.workspace.resolve(), args.timeout)) as server:
+    if bool(args.tls_cert) != bool(args.tls_key):
+        parser.error("TLS certificate and key must be supplied together")
+    if args.token_file and not args.tls_cert:
+        parser.error("Authentication requires TLS")
+    token = None
+    if args.token_file:
+        if args.token_file.stat().st_mode & 0o077:
+            parser.error("Token file must not be accessible to group or others")
+        token = args.token_file.read_text().strip()
+        if len(token) < 32 or not token.isascii() or any(ch.isspace() for ch in token):
+            parser.error("Invalid token")
+    with ThreadingHTTPServer(("127.0.0.1", args.port), handler(args.model, args.workspace.resolve(), args.timeout, token)) as server:
+        if args.tls_cert:
+            tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            tls.minimum_version = ssl.TLSVersion.TLSv1_2
+            tls.load_cert_chain(args.tls_cert, args.tls_key)
+            server.socket = tls.wrap_socket(server.socket, server_side=True)
         server.serve_forever()
 
 if __name__ == "__main__":
