@@ -35,9 +35,12 @@ class LlmBinderService : Service() {
     private val binder = object : ILlmService.Stub() {
         override fun isModelReady(): Boolean = modelStore.current() != null
         override fun getActiveModelName(): String = modelStore.current()?.displayName.orEmpty()
-        override fun getProviderProfilesJson(): String = providers.profilesJson()
+        override fun getProviderProfilesJson(): String = providers.profilesJson(canUseNetworkProvider(Binder.getCallingUid()))
 
         override fun configureLanProvider(baseUrl: String?, model: String?) {
+            if (Binder.getCallingUid() != applicationInfo.uid) {
+                throw SecurityException("Network configuration is restricted to the service owner.")
+            }
             providers.configureLan(baseUrl.orEmpty(), model.orEmpty())
         }
 
@@ -185,6 +188,10 @@ class LlmBinderService : Service() {
                 )
                 return
             }
+        if (provider.id != ProviderIds.ON_DEVICE && !canUseNetworkProvider(callerUid)) {
+            callbacks.onError("PROVIDER_ACCESS_DENIED", "Network provider access has not been granted.")
+            return
+        }
         if (!provider.profile().ready) {
             callbacks.onError(
                 ProviderErrorCodes.PROVIDER_NOT_READY,
@@ -222,6 +229,9 @@ class LlmBinderService : Service() {
         }
         job.start()
     }
+
+    // Fail closed until explicit owner-managed client grants are implemented.
+    private fun canUseNetworkProvider(uid: Int): Boolean = uid == applicationInfo.uid
 
     private fun safeSuccess(callback: ILlmCallback, result: GenerationResult) {
         try {
