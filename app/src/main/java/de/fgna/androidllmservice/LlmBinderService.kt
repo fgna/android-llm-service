@@ -30,6 +30,7 @@ class LlmBinderService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val modelStore by lazy { ModelStore(this) }
     private val providers by lazy { ProviderRegistry(this, modelStore) }
+    private val networkGrant by lazy { NetworkClientGrant(this) }
     private val requests = ConcurrentHashMap<RequestKey, ActiveRequest>()
 
     private val binder = object : ILlmService.Stub() {
@@ -203,6 +204,9 @@ class LlmBinderService : Service() {
         lateinit var active: ActiveRequest
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
+                if (provider.id != ProviderIds.ON_DEVICE && !canUseNetworkProvider(callerUid)) {
+                    throw ProviderException("PROVIDER_ACCESS_DENIED", "Network provider access has been revoked.")
+                }
                 val result = provider.generate(cleanPrompt)
                 if (requests.remove(requestKey, active)) {
                     callbacks.onSuccess(result)
@@ -230,8 +234,7 @@ class LlmBinderService : Service() {
         job.start()
     }
 
-    // Fail closed until explicit owner-managed client grants are implemented.
-    private fun canUseNetworkProvider(uid: Int): Boolean = uid == applicationInfo.uid
+    private fun canUseNetworkProvider(uid: Int): Boolean = networkGrant.allows(uid)
 
     private fun safeSuccess(callback: ILlmCallback, result: GenerationResult) {
         try {
