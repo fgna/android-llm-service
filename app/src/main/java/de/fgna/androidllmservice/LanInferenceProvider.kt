@@ -128,7 +128,7 @@ internal class LanInferenceProvider(context: Context, private val agent: Boolean
             setRequestProperty("Authorization", "Bearer $token")
             requestMethod = "POST"
             connectTimeout = 10_000
-            readTimeout = 120_000
+            readTimeout = if (agent) 350_000 else 120_000
             doOutput = true
             setRequestProperty("Content-Type", "application/json")
             setRequestProperty("Accept", "application/json")
