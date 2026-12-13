@@ -53,15 +53,15 @@ internal suspend fun readLanResponse(
     }
 }
 
-internal class LanInferenceProvider(context: Context, private val agent: Boolean = false, private val web: Boolean = false) : InferenceProvider {
-    override val id: String = when { web -> "agent-web"; agent -> "agent"; else -> ProviderIds.LAN }
-    private val preferences = context.getSharedPreferences(if (agent || web) "agent-provider" else "lan-provider", Context.MODE_PRIVATE)
+internal class LanInferenceProvider(context: Context, private val agent: Boolean = false) : InferenceProvider {
+    override val id: String = if (agent) "agent" else ProviderIds.LAN
+    private val preferences = context.getSharedPreferences(if (agent) "agent-provider" else "lan-provider", Context.MODE_PRIVATE)
 
     override fun profile(): ProviderProfile {
         val config = currentConfig()
         return ProviderProfile(
             id = id,
-            label = when { web -> "Pydantic AI · Web"; agent -> "Pydantic AI"; else -> "LAN" },
+            label = if (agent) "Pydantic AI" else "LAN",
             modelName = config.normalizedModel,
             ready = config.isValid && isSecureLanUrl(config.normalizedBaseUrl) && preferences.contains(KEY_TOKEN),
             supportsImage = false,
@@ -94,7 +94,9 @@ internal class LanInferenceProvider(context: Context, private val agent: Boolean
             .commit().also { check(it) { "Configuration could not be saved." } }
     }
 
-    override suspend fun generate(prompt: String): GenerationResult = withContext(Dispatchers.IO) {
+    override suspend fun generate(prompt: String): GenerationResult = generateWithCapabilities(prompt, JSONArray())
+
+    suspend fun generateWithCapabilities(prompt: String, capabilities: JSONArray): GenerationResult = withContext(Dispatchers.IO) {
         try {
             val snapshot = preferences.all
         val config = currentConfig(snapshot)
@@ -117,7 +119,7 @@ internal class LanInferenceProvider(context: Context, private val agent: Boolean
                 JSONArray().put(JSONObject().put("role", "user").put("content", prompt)),
             )
 
-        if (agent || web) request.put("capabilities", JSONArray().apply { if (web) put("web") })
+        if (agent) request.put("capabilities", capabilities)
 
         val started = System.nanoTime()
         val connection = (URL(chatCompletionsUrl(config.normalizedBaseUrl)).openConnection() as javax.net.ssl.HttpsURLConnection).apply {
@@ -164,6 +166,32 @@ internal class LanInferenceProvider(context: Context, private val agent: Boolean
         }
     }
 
+    suspend fun discoverCapabilities(): String = withContext(Dispatchers.IO) {
+        check(agent)
+        val snapshot = preferences.all
+        val config = currentConfig(snapshot)
+        require(config.isValid && isSecureLanUrl(config.normalizedBaseUrl))
+        val token = LanTokenCipher.decrypt(snapshot[KEY_TOKEN] as? String ?: error("Token required"))
+        val pin = snapshot[KEY_PIN] as? String ?: ""
+        val connection = (URL(modelsUrl(config.normalizedBaseUrl)).openConnection() as javax.net.ssl.HttpsURLConnection).apply {
+            if (pin.isNotBlank()) sslSocketFactory = pinnedLanSocketFactory(pin)
+            instanceFollowRedirects = false
+            setRequestProperty("Authorization", "Bearer $token")
+            connectTimeout = 5000
+            readTimeout = 5000
+        }
+        val response = readLanResponse(connection)
+        check(response.status in 200..299) { "Capability discovery failed" }
+        val models = JSONObject(response.body).getJSONArray("data")
+        for (i in 0 until models.length()) {
+            val model = models.getJSONObject(i)
+            if (model.optString("id") == "localchat-agent") return@withContext JSONObject()
+                .put("capabilities", model.getJSONArray("capabilities"))
+                .put("max_enabled_capabilities", model.getInt("max_enabled_capabilities")).toString()
+        }
+        error("Shared agent model unavailable")
+    }
+
     private suspend fun resolveModel(config: LanProviderConfig, token: String, pin: String): String {
         if (!config.normalizedModel.equals(AUTO_MODEL, ignoreCase = true)) return config.normalizedModel
 
@@ -199,7 +227,7 @@ internal class LanInferenceProvider(context: Context, private val agent: Boolean
         // gives generation and profile calls one matching endpoint/model snapshot.
         return LanProviderConfig(
             baseUrl = snapshot[KEY_BASE_URL] as? String ?: "",
-            model = if (agent || web) "localchat-agent" else snapshot[KEY_MODEL] as? String ?: "",
+            model = if (agent) "localchat-agent" else snapshot[KEY_MODEL] as? String ?: "",
         )
     }
 
