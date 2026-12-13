@@ -68,12 +68,24 @@ internal class LanInferenceProvider(context: Context) : InferenceProvider {
         )
     }
 
+    fun savedBaseUrl(): String = currentConfig().normalizedBaseUrl
+    fun savedFingerprint(): String = preferences.getString(KEY_PIN, "").orEmpty()
+    fun hasSavedToken(): Boolean = preferences.contains(KEY_TOKEN)
+
+    @Synchronized
     fun configure(baseUrl: String, model: String, token: String = "", fingerprint: String = "") {
         val config = LanProviderConfig(baseUrl, model.ifBlank { AUTO_MODEL })
         require(isSecureLanUrl(config.normalizedBaseUrl) && config.isValid) { "HTTPS endpoint and model required." }
-        require(token.length >= 32 && token.all { it.code in 33..126 }) { "Valid bearer token required." }
         val pin = if (fingerprint.isBlank()) "" else normalizeCertificateFingerprint(fingerprint)
-        val encrypted = LanTokenCipher.encrypt(token)
+        val snapshot = preferences.all
+        val encrypted = if (token.isEmpty()) {
+            require(config.normalizedBaseUrl == currentConfig(snapshot).normalizedBaseUrl &&
+                pin == (snapshot[KEY_PIN] as? String ?: "")) { "Re-enter token when changing endpoint or certificate." }
+            snapshot[KEY_TOKEN] as? String ?: throw IllegalArgumentException("Token required.")
+        } else {
+            require(token.length >= 32 && token.all { it.code in 33..126 } && token.any { it != '*' }) { "Valid bearer token required." }
+            LanTokenCipher.encrypt(token)
+        }
         preferences.edit()
             .putString(KEY_BASE_URL, config.normalizedBaseUrl)
             .putString(KEY_MODEL, config.normalizedModel)
