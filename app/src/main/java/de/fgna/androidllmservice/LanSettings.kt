@@ -45,13 +45,33 @@ internal fun LanSettings(provider: LanInferenceProvider, tr: (String, String) ->
                     status = tr("Test erfolgreich", "Test passed") + " (" + result.generationMillis + " ms)"
                 } catch (failure: kotlinx.coroutines.CancellationException) {
                     throw failure
-                } catch (_: Exception) {
-                    status = tr("Verbindungstest fehlgeschlagen", "Connection test failed")
+                } catch (failure: Exception) {
+                    status = tr("Verbindungstest fehlgeschlagen", "Connection test failed") + ": " + lanDiagnostic(failure)
                 } finally {
                     busy = false
                 }
             }
         }) { Text(tr("Verbindung testen", "Test connection")) }
         if (status.isNotBlank()) Text(status)
+    }
+}
+
+private fun lanDiagnostic(failure: Throwable): String {
+    val causes = generateSequence(failure) { it.cause }.take(8).toList()
+    return when {
+        causes.any { it is javax.net.ssl.SSLPeerUnverifiedException } -> "TLS peer identity verification failed"
+        causes.any { it is java.security.cert.CertificateExpiredException } -> "TLS certificate expired"
+        causes.any { it is java.security.cert.CertificateNotYetValidException } -> "TLS certificate not yet valid"
+        causes.any { it is java.security.cert.CertificateException } -> "TLS certificate rejected (check fingerprint and trust)"
+        causes.any { it is javax.net.ssl.SSLException } -> "TLS handshake failed"
+        causes.any { it is java.net.SocketTimeoutException } -> "Network timeout"
+        causes.any { it is java.net.ConnectException } -> "Connection refused or unreachable"
+        causes.any { it is java.net.UnknownHostException } -> "Host lookup failed"
+        causes.any { it is java.security.GeneralSecurityException } -> "Stored credential could not be decrypted"
+        failure is ProviderException -> {
+            val httpStatus = Regex("HTTP (\\d{3})").find(failure.message.orEmpty())?.groupValues?.get(1)
+            if (httpStatus != null) "HTTP $httpStatus" else failure.errorCode
+        }
+        else -> failure.javaClass.simpleName
     }
 }
