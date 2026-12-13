@@ -68,15 +68,17 @@ internal class LanInferenceProvider(context: Context) : InferenceProvider {
         )
     }
 
-    fun configure(baseUrl: String, model: String, token: String = "") {
+    fun configure(baseUrl: String, model: String, token: String = "", fingerprint: String = "") {
         val config = LanProviderConfig(baseUrl, model.ifBlank { AUTO_MODEL })
         require(isSecureLanUrl(config.normalizedBaseUrl) && config.isValid) { "HTTPS endpoint and model required." }
         require(token.length >= 32 && token.all { it.code in 33..126 }) { "Valid bearer token required." }
+        val pin = if (fingerprint.isBlank()) "" else normalizeCertificateFingerprint(fingerprint)
         val encrypted = LanTokenCipher.encrypt(token)
         preferences.edit()
             .putString(KEY_BASE_URL, config.normalizedBaseUrl)
             .putString(KEY_MODEL, config.normalizedModel)
             .putString(KEY_TOKEN, encrypted)
+            .putString(KEY_PIN, pin)
             .commit().also { check(it) { "Configuration could not be saved." } }
     }
 
@@ -92,7 +94,8 @@ internal class LanInferenceProvider(context: Context) : InferenceProvider {
             )
         }
         val token = LanTokenCipher.decrypt(encrypted)
-        val resolvedModel = resolveModel(config, token)
+        val pin = snapshot[KEY_PIN] as? String ?: ""
+        val resolvedModel = resolveModel(config, token, pin)
 
         val request = JSONObject()
             .put("model", resolvedModel)
@@ -103,7 +106,8 @@ internal class LanInferenceProvider(context: Context) : InferenceProvider {
             )
 
         val started = System.nanoTime()
-        val connection = (URL(chatCompletionsUrl(config.normalizedBaseUrl)).openConnection() as HttpURLConnection).apply {
+        val connection = (URL(chatCompletionsUrl(config.normalizedBaseUrl)).openConnection() as javax.net.ssl.HttpsURLConnection).apply {
+            if (pin.isNotBlank()) sslSocketFactory = pinnedLanSocketFactory(pin)
             instanceFollowRedirects = false
             setRequestProperty("Authorization", "Bearer $token")
             requestMethod = "POST"
@@ -146,10 +150,11 @@ internal class LanInferenceProvider(context: Context) : InferenceProvider {
         }
     }
 
-    private suspend fun resolveModel(config: LanProviderConfig, token: String): String {
+    private suspend fun resolveModel(config: LanProviderConfig, token: String, pin: String): String {
         if (!config.normalizedModel.equals(AUTO_MODEL, ignoreCase = true)) return config.normalizedModel
 
-        val connection = (URL(modelsUrl(config.normalizedBaseUrl)).openConnection() as HttpURLConnection).apply {
+        val connection = (URL(modelsUrl(config.normalizedBaseUrl)).openConnection() as javax.net.ssl.HttpsURLConnection).apply {
+            if (pin.isNotBlank()) sslSocketFactory = pinnedLanSocketFactory(pin)
             instanceFollowRedirects = false
             setRequestProperty("Authorization", "Bearer $token")
             requestMethod = "GET"
@@ -203,6 +208,7 @@ internal class LanInferenceProvider(context: Context) : InferenceProvider {
         const val KEY_BASE_URL = "base-url"
         const val KEY_MODEL = "model"
         const val KEY_TOKEN = "encrypted-token"
+        const val KEY_PIN = "certificate-sha256"
         const val AUTO_MODEL = "auto"
     }
 }
