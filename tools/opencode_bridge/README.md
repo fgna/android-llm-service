@@ -29,3 +29,7 @@ Do not expose the port to LAN or Internet. Authentication/TLS, authorization
 at the Android Binder boundary, session retention and actual tool isolation
 are required follow-up gates before any real coaching traffic. Parsing tool
 events is detection, not prevention. No fallback or automatic model selection.
+
+## Authenticated loopback TLS test
+
+For synthetic testing only, create a private token and a short-lived local test certificate outside the repository. Pass `--token-file /path/to/token --tls-cert /path/to/cert.pem --tls-key /path/to/key.pem` to the bridge. The token must contain at least 32 ASCII non-whitespace characters and the file must have no group/other access. Both endpoints require `Authorization: Bearer <token>` in this mode. Trust the test certificate explicitly using curl --cacert; do not disable certificate validation. The listener remains loopback-only even with TLS. This is not a production deployment configuration. Android credential storage, certificate trust, caller authorization and OS-level tool/egress isolation remain required before LAN exposure.
