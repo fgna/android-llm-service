@@ -58,6 +58,7 @@ class MainActivity : ComponentActivity() {
                         onGenerate = ::generate,
                         onDiagnose = ::diagnose,
                         networkGrant = NetworkClientGrant(this@MainActivity),
+                        lanProvider = LanInferenceProvider(this@MainActivity),
                     )
                 }
             }
@@ -94,6 +95,7 @@ class MainActivity : ComponentActivity() {
 private fun AppScreen(
     initialModel: RegisteredModel?,
     networkGrant: NetworkClientGrant,
+    lanProvider: LanInferenceProvider,
     onRegisterModel: (Uri, (Result<RegisteredModel>) -> Unit) -> Unit,
     onClearModel: ((() -> Unit) -> Unit),
     onGenerate: (RegisteredModel, String, (Result<GenerationResult>) -> Unit) -> Unit,
@@ -192,6 +194,7 @@ private fun AppScreen(
             LlmHairlineSurface(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(12.dp)) {
                     LlmSectionLabel(tr("Netzwerkzugriff", "Network access"))
+                    LanSettings(lanProvider, ::tr)
                     Text(tr("LocalChat darf Prompts an den konfigurierten Netzwerkserver senden.", "LocalChat may send prompts to the configured network server."))
                     OutlinedButton(onClick = {
                         if (networkGranted) {
