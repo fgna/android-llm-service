@@ -36,18 +36,33 @@ internal suspend fun readLanResponse(
     requestBody: String? = null,
 ): LanHttpResponse = suspendCancellableCoroutine { continuation ->
     continuation.invokeOnCancellation { connection.disconnect() }
+    val started = System.nanoTime()
+    var phase = "connect/TLS"
+    var httpStatus: Int? = null
     try {
+        connection.connect()
         if (requestBody != null) {
+            phase = "request upload"
             connection.outputStream.bufferedWriter(Charsets.UTF_8).use { it.write(requestBody) }
         }
+        phase = "response headers"
         val status = connection.responseCode
+        httpStatus = status
+        phase = "response body"
         val body = (if (status in 200..299) connection.inputStream else connection.errorStream)
             ?.bufferedReader(Charsets.UTF_8)
             ?.use { it.readText() }
             .orEmpty()
         if (continuation.isActive) continuation.resume(LanHttpResponse(status, body))
     } catch (failure: Throwable) {
-        if (continuation.isActive) continuation.resumeWithException(failure)
+        if (continuation.isActive) {
+            val reported = if (failure is IOException) IOException(
+                "Phase: $phase; HTTP: ${httpStatus ?: "none"}; " +
+                    "Error: ${failure.javaClass.simpleName}; " +
+                    "Elapsed: ${(System.nanoTime() - started) / 1_000_000} ms", failure
+            ) else failure
+            continuation.resumeWithException(reported)
+        }
     } finally {
         connection.disconnect()
     }
@@ -133,6 +148,7 @@ internal class LanInferenceProvider(context: Context, private val agent: Boolean
             connectTimeout = 10_000
             readTimeout = if (agent) 350_000 else 120_000
             doOutput = true
+            setFixedLengthStreamingMode(request.toString().toByteArray(Charsets.UTF_8).size)
             setRequestProperty("Content-Type", "application/json")
             setRequestProperty("Accept", "application/json")
         }
@@ -141,7 +157,7 @@ internal class LanInferenceProvider(context: Context, private val agent: Boolean
         if (status !in 200..299) {
                 throw ProviderException(
                     classifyLanHttpFailure(responseBody),
-                    "LAN provider returned HTTP $status",
+                    "LAN provider returned HTTP $status after ${elapsedMillis(started)} ms",
                 )
             }
 
