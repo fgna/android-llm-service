@@ -138,6 +138,10 @@ The on-device Binder service is the completed baseline version:
 
 Possible later extensions include trusted-LAN model servers, explicit external API providers and richer capability reporting.
 
+## Experimental OpenCode server setup
+
+See the [OpenCode bridge installation and security checklist](tools/opencode_bridge/README.md) for the experimental network provider. A dedicated Linux service account, isolated runtime, authenticated TLS and explicit Android client authorization are required before LAN exposure. This setup is still under validation (#40); the on-device baseline requires no server.
+
 ## Maintenance and releases
 
 See [`CONTRIBUTING.md`](CONTRIBUTING.md) for contribution guidance, [`CHANGELOG.md`](CHANGELOG.md) for notable changes, and [`docs/RELEASING.md`](docs/RELEASING.md) for the release process.
