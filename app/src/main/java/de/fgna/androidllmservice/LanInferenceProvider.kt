@@ -96,7 +96,7 @@ internal class LanInferenceProvider(context: Context, private val agent: Boolean
 
     override suspend fun generate(prompt: String): GenerationResult = generateWithCapabilities(prompt, JSONArray())
 
-    suspend fun generateWithCapabilities(prompt: String, capabilities: JSONArray): GenerationResult = withContext(Dispatchers.IO) {
+    suspend fun generateWithCapabilities(prompt: String, capabilities: JSONArray, publicQuery: String? = null): GenerationResult = withContext(Dispatchers.IO) {
         try {
             val snapshot = preferences.all
         val config = currentConfig(snapshot)
@@ -119,7 +119,10 @@ internal class LanInferenceProvider(context: Context, private val agent: Boolean
                 JSONArray().put(JSONObject().put("role", "user").put("content", prompt)),
             )
 
-        if (agent) request.put("capabilities", capabilities)
+        if (agent) {
+            request.put("capabilities", capabilities)
+            if (publicQuery != null) request.put("public_query", publicQuery)
+        }
 
         val started = System.nanoTime()
         val connection = (URL(chatCompletionsUrl(config.normalizedBaseUrl)).openConnection() as javax.net.ssl.HttpsURLConnection).apply {
