@@ -104,7 +104,7 @@ class LlmBinderService : Service() {
             capabilitiesJson: String?, callback: ILlmResultCallback?) {
             if (callback == null) return
             val selected = runCatching { org.json.JSONArray(capabilitiesJson ?: "[]") }.getOrNull()
-            if (profileId != "agent" || selected == null || selected.length() > 1 ||
+            if (profileId != "agent" || selected == null || selected.length() > 32 ||
                 (0 until selected.length()).any { selected.opt(it) !is String }) {
                 safeError(callback, "INVALID_REQUEST", "Invalid capability selection")
                 return
