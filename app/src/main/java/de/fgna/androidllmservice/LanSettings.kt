@@ -19,6 +19,7 @@ import kotlinx.coroutines.launch
 internal fun LanSettings(provider: LanInferenceProvider, tr: (String, String) -> String) {
     var url by remember { mutableStateOf("") }
     var model by remember { mutableStateOf(provider.profile().modelName) }
+    var fingerprint by remember { mutableStateOf("") }
     var token by remember { mutableStateOf("") }
     var ready by remember { mutableStateOf(provider.profile().ready) }
     var status by remember { mutableStateOf("") }
@@ -29,8 +30,9 @@ internal fun LanSettings(provider: LanInferenceProvider, tr: (String, String) ->
         OutlinedTextField(url, { url = it }, modifier = Modifier.fillMaxWidth(), label = { Text("HTTPS URL") }, singleLine = true)
         OutlinedTextField(model, { model = it }, modifier = Modifier.fillMaxWidth(), label = { Text(tr("Modell-ID", "Model ID")) }, singleLine = true)
         OutlinedTextField(token, { token = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Bearer token") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+        OutlinedTextField(fingerprint, { fingerprint = it }, modifier = Modifier.fillMaxWidth(), label = { Text("SHA-256 certificate fingerprint") }, supportingText = { Text(tr("Optional für private Zertifikate; aus vertrauenswürdiger Quelle übernehmen.", "Optional for private certificates; copy from a trusted source.")) })
         Button(enabled = !busy && url.isNotBlank() && model.isNotBlank() && token.isNotBlank(), onClick = {
-            val result = runCatching { provider.configure(url, model, token) }
+            val result = runCatching { provider.configure(url, model, token, fingerprint) }
             status = if (result.isSuccess) tr("Gespeichert", "Saved") else tr("Konfiguration fehlgeschlagen", "Configuration failed")
             if (result.isSuccess) token = ""
             ready = provider.profile().ready
