@@ -18,9 +18,9 @@ internal class ProviderRegistry(context: Context, modelStore: ModelStore) {
         lan.configure(baseUrl, model)
     }
 
-    fun profilesJson(): String {
+    fun profilesJson(includeNetwork: Boolean = true): String {
         val array = JSONArray()
-        listOf(onDevice.profile(), lan.profile()).forEach { profile ->
+        (if (includeNetwork) listOf(onDevice.profile(), lan.profile()) else listOf(onDevice.profile())).forEach { profile ->
             array.put(
                 JSONObject()
                     .put("id", profile.id)
