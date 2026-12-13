@@ -53,15 +53,15 @@ internal suspend fun readLanResponse(
     }
 }
 
-internal class LanInferenceProvider(context: Context, private val agent: Boolean = false) : InferenceProvider {
-    override val id: String = if (agent) "agent" else ProviderIds.LAN
-    private val preferences = context.getSharedPreferences(if (agent) "agent-provider" else "lan-provider", Context.MODE_PRIVATE)
+internal class LanInferenceProvider(context: Context, private val agent: Boolean = false, private val web: Boolean = false) : InferenceProvider {
+    override val id: String = when { web -> "agent-web"; agent -> "agent"; else -> ProviderIds.LAN }
+    private val preferences = context.getSharedPreferences(when { web -> "agent-web-provider"; agent -> "agent-provider"; else -> "lan-provider" }, Context.MODE_PRIVATE)
 
     override fun profile(): ProviderProfile {
         val config = currentConfig()
         return ProviderProfile(
             id = id,
-            label = if (agent) "Pydantic AI · GitHub" else "LAN",
+            label = when { web -> "Pydantic AI · Web"; agent -> "Pydantic AI · GitHub"; else -> "LAN" },
             modelName = config.normalizedModel,
             ready = config.isValid && isSecureLanUrl(config.normalizedBaseUrl) && preferences.contains(KEY_TOKEN),
             supportsImage = false,
