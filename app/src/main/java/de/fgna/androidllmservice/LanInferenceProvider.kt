@@ -55,13 +55,13 @@ internal suspend fun readLanResponse(
 
 internal class LanInferenceProvider(context: Context, private val agent: Boolean = false, private val web: Boolean = false) : InferenceProvider {
     override val id: String = when { web -> "agent-web"; agent -> "agent"; else -> ProviderIds.LAN }
-    private val preferences = context.getSharedPreferences(when { web -> "agent-web-provider"; agent -> "agent-provider"; else -> "lan-provider" }, Context.MODE_PRIVATE)
+    private val preferences = context.getSharedPreferences(if (agent || web) "agent-provider" else "lan-provider", Context.MODE_PRIVATE)
 
     override fun profile(): ProviderProfile {
         val config = currentConfig()
         return ProviderProfile(
             id = id,
-            label = when { web -> "Pydantic AI · Web"; agent -> "Pydantic AI · GitHub"; else -> "LAN" },
+            label = when { web -> "Pydantic AI · Web"; agent -> "Pydantic AI"; else -> "LAN" },
             modelName = config.normalizedModel,
             ready = config.isValid && isSecureLanUrl(config.normalizedBaseUrl) && preferences.contains(KEY_TOKEN),
             supportsImage = false,
@@ -116,6 +116,8 @@ internal class LanInferenceProvider(context: Context, private val agent: Boolean
                 "messages",
                 JSONArray().put(JSONObject().put("role", "user").put("content", prompt)),
             )
+
+        if (agent || web) request.put("capabilities", JSONArray().apply { if (web) put("web") })
 
         val started = System.nanoTime()
         val connection = (URL(chatCompletionsUrl(config.normalizedBaseUrl)).openConnection() as javax.net.ssl.HttpsURLConnection).apply {
@@ -197,7 +199,7 @@ internal class LanInferenceProvider(context: Context, private val agent: Boolean
         // gives generation and profile calls one matching endpoint/model snapshot.
         return LanProviderConfig(
             baseUrl = snapshot[KEY_BASE_URL] as? String ?: "",
-            model = snapshot[KEY_MODEL] as? String ?: "",
+            model = if (agent || web) "localchat-agent" else snapshot[KEY_MODEL] as? String ?: "",
         )
     }
 
