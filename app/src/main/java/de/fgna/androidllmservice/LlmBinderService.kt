@@ -102,6 +102,11 @@ class LlmBinderService : Service() {
 
         override fun generateWithCapabilities(requestId: String?, profileId: String?, prompt: String?,
             capabilitiesJson: String?, callback: ILlmResultCallback?) {
+            generateWithPublicQuery(requestId, profileId, prompt, capabilitiesJson, null, callback)
+        }
+
+        override fun generateWithPublicQuery(requestId: String?, profileId: String?, prompt: String?,
+            capabilitiesJson: String?, publicQuery: String?, callback: ILlmResultCallback?) {
             if (callback == null) return
             val selected = runCatching { org.json.JSONArray(capabilitiesJson ?: "[]") }.getOrNull()
             if (profileId != "agent" || selected == null || selected.length() > 32 ||
@@ -109,9 +114,15 @@ class LlmBinderService : Service() {
                 safeError(callback, "INVALID_REQUEST", "Invalid capability selection")
                 return
             }
+            val web = (0 until selected.length()).any { selected.optString(it) == "web" }
+            if ((web && (publicQuery == null || publicQuery.trim().length !in 1..500)) ||
+                (!web && publicQuery != null)) {
+                safeError(callback, "INVALID_REQUEST", "Explicit public query required for web")
+                return
+            }
             startRequest(Binder.getCallingUid(), requestId, profileId, prompt,
                 RequestCallbacks({ result -> safeMetadataSuccess(callback, result) },
-                    { code, message -> safeError(callback, code, message) }), selected)
+                    { code, message -> safeError(callback, code, message) }), selected, publicQuery)
         }
 
         override fun cancelRequest(requestId: String?): Boolean {
@@ -192,6 +203,7 @@ class LlmBinderService : Service() {
         prompt: String?,
         callbacks: RequestCallbacks,
         capabilities: org.json.JSONArray? = null,
+        publicQuery: String? = null,
     ) {
         val cleanRequestId = requestId?.trim().orEmpty()
         val requestKey = RequestKey(callerUid, cleanRequestId)
@@ -228,7 +240,7 @@ class LlmBinderService : Service() {
                     throw ProviderException("PROVIDER_ACCESS_DENIED", "Network provider access has been revoked.")
                 }
                 val result = if (capabilities != null && provider is LanInferenceProvider)
-                    provider.generateWithCapabilities(cleanPrompt, capabilities) else provider.generate(cleanPrompt)
+                    provider.generateWithCapabilities(cleanPrompt, capabilities, publicQuery) else provider.generate(cleanPrompt)
                 if (requests.remove(requestKey, active)) {
                     callbacks.onSuccess(result)
                 }
