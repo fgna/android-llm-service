@@ -33,8 +33,8 @@ internal fun LanSettings(provider: LanInferenceProvider, tr: (String, String) ->
         OutlinedTextField(token, { token = it }, modifier = Modifier.fillMaxWidth(), label = { Text(if (tokenSaved && token.isEmpty()) "Bearer token · ********" else "Bearer token") }, supportingText = { if (tokenSaved) Text(tr("Gespeichert. Nur zum Ändern eingeben; bei neuer URL oder neuem Zertifikat erneut eingeben.", "Saved. Leave blank to keep; re-enter for a new URL or certificate.")) }, singleLine = true, visualTransformation = PasswordVisualTransformation())
         OutlinedTextField(fingerprint, { fingerprint = it }, modifier = Modifier.fillMaxWidth(), label = { Text("SHA-256 certificate fingerprint") }, supportingText = { Text(tr("Optional für private Zertifikate; aus vertrauenswürdiger Quelle übernehmen.", "Optional for private certificates; copy from a trusted source.")) })
         Button(enabled = !busy && url.isNotBlank() && model.isNotBlank() && (token.isNotBlank() || tokenSaved), onClick = {
-            val result = runCatching { provider.configure(url, model, token, fingerprint) }
-            status = if (result.isSuccess) tr("Gespeichert", "Saved") else tr("Konfiguration fehlgeschlagen", "Configuration failed")
+            val result = runCatching { provider.configure(url.trim(), model.trim(), token.trim(), fingerprint.trim()) }
+            status = if (result.isSuccess) tr("Gespeichert", "Saved") else tr("Konfiguration fehlgeschlagen", "Configuration failed") + ": " + configurationDiagnostic(result.exceptionOrNull()!!)
             if (result.isSuccess) { token = ""; tokenSaved = provider.hasSavedToken() }
             ready = provider.profile().ready
         }) { Text(tr("Speichern", "Save")) }
@@ -73,6 +73,23 @@ internal fun lanDiagnostic(failure: Throwable): String {
             val httpStatus = Regex("HTTP ([0-9]{3})\\b").find(failure.message.orEmpty())?.groupValues?.get(1)
             if (httpStatus != null) "HTTP $httpStatus" else failure.errorCode
         }
+        else -> failure.javaClass.simpleName
+    }
+}
+
+
+internal fun configurationDiagnostic(failure: Throwable): String {
+    val allowed = setOf(
+        "HTTPS endpoint and model required.",
+        "Re-enter token when changing endpoint or certificate.",
+        "Token required.",
+        "Valid bearer token required.",
+        "Configuration could not be saved."
+    )
+    return when {
+        failure.message in allowed -> failure.message.orEmpty()
+        failure is IllegalArgumentException -> "Invalid configuration input (check certificate fingerprint)"
+        failure is java.security.GeneralSecurityException -> "Android Keystore encryption failed"
         else -> failure.javaClass.simpleName
     }
 }
