@@ -4,7 +4,7 @@ A small Android service that provides one shared on-device LLM runtime to multip
 
 Android LLM Service keeps local inference behind one stable Android-facing boundary. Client apps can submit text or image-assisted prompts without embedding their own LiteRT-LM runtime or maintaining another multi-gigabyte model copy.
 
-The current baseline is intentionally focused: one registered `.litertlm` model, local inference on the phone, a Binder/AIDL API, diagnostics, permission-based client access, and a small management UI. LAN and external API providers are future extensions rather than requirements for the baseline service.
+The current baseline is intentionally focused: one registered `.litertlm` model, local inference on the phone, a Binder/AIDL API, diagnostics, permission-based client access, and a small management UI. The optional LAN text provider uses authenticated HTTPS; external API providers are not required for the on-device baseline.
 
 ## Screenshot
 
@@ -111,7 +111,7 @@ See [`docs/CLIENT_INTEGRATION.md`](docs/CLIENT_INTEGRATION.md) for the binding c
 
 Client apps declare `de.fgna.androidllmservice.permission.BIND_LLM_SERVICE` in their manifest. The permission uses Android's `normal` protection level so independently signed apps can request it. The exported Binder service itself requires that permission, so apps that do not declare it cannot bind.
 
-There is no package allowlist, certificate matching or per-client approval UI. Declaring the permission is the explicit opt-in to use the local inference service.
+The normal Binder permission allows on-device inference. Network inference requires an explicit owner grant to the installed LocalChat signing identity. Network configuration belongs to Android LLM Service, not client apps.
 
 ## API compatibility
 
@@ -121,7 +121,7 @@ Client apps should treat service availability as optional at runtime and show a 
 
 ## Security and privacy
 
-Inference is local in the current baseline. Prompts and supplied images are processed by the on-device runtime; this repository does not add a remote inference fallback.
+On-device inference processes prompts and images on the phone. The optional LAN profile transmits prompt context to the configured HTTPS server; there is no automatic remote fallback.
 
 The Binder endpoint is exported because other apps need to bind to it. Access is protected by the custom Android permission required directly on the service component. See [`SECURITY.md`](SECURITY.md) for the trust boundary and reporting guidance.
 
@@ -137,6 +137,10 @@ The on-device Binder service is the completed baseline version:
 - management/test UI: complete
 
 Possible later extensions include trusted-LAN model servers, explicit external API providers and richer capability reporting.
+
+## Optional LAN gateway installation
+
+See [Direct LAN inference with llama.cpp and Nginx](docs/LAN_GATEWAY_INSTALLATION.md) for the tested Qwen setup, Android configuration, troubleshooting and remaining security gates (#43). OpenCode is a separate experimental extension (#40).
 
 ## Maintenance and releases
 
