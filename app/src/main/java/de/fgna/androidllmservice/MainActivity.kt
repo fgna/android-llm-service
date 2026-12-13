@@ -57,6 +57,7 @@ class MainActivity : ComponentActivity() {
                         onClearModel = ::clearModel,
                         onGenerate = ::generate,
                         onDiagnose = ::diagnose,
+                        networkGrant = NetworkClientGrant(this@MainActivity),
                     )
                 }
             }
@@ -92,6 +93,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun AppScreen(
     initialModel: RegisteredModel?,
+    networkGrant: NetworkClientGrant,
     onRegisterModel: (Uri, (Result<RegisteredModel>) -> Unit) -> Unit,
     onClearModel: ((() -> Unit) -> Unit),
     onGenerate: (RegisteredModel, String, (Result<GenerationResult>) -> Unit) -> Unit,
@@ -115,6 +117,8 @@ private fun AppScreen(
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     var showHelp by remember { mutableStateOf(false) }
+    var networkGranted by remember { mutableStateOf(networkGrant.isGranted()) }
+    var grantError by remember { mutableStateOf(false) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -185,6 +189,24 @@ private fun AppScreen(
             if (showHelp) {
                 GuideScreen(::tr)
             } else {
+            LlmHairlineSurface(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    LlmSectionLabel(tr("Netzwerkzugriff", "Network access"))
+                    Text(tr("LocalChat darf Prompts an den konfigurierten Netzwerkserver senden.", "LocalChat may send prompts to the configured network server."))
+                    OutlinedButton(onClick = {
+                        if (networkGranted) {
+                            networkGrant.revoke()
+                            grantError = false
+                        } else {
+                            grantError = !networkGrant.grant()
+                        }
+                        networkGranted = networkGrant.isGranted()
+                    }) {
+                        Text(if (networkGranted) tr("LocalChat sperren", "Revoke LocalChat") else tr("LocalChat erlauben", "Allow LocalChat"))
+                    }
+                    if (grantError) Text(tr("LocalChat nicht installiert oder Signatur nicht verfügbar.", "LocalChat not installed or signing identity unavailable."))
+                }
+            }
             LlmHairlineSurface(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
