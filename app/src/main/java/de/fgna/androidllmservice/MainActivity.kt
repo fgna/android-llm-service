@@ -96,7 +96,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun AppScreen(
+internal fun AppScreen(
     initialModel: RegisteredModel?,
     networkGrant: NetworkClientGrant,
     lanProvider: LanEndpointProvider,
