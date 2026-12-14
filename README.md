@@ -19,7 +19,7 @@ The current baseline is intentionally focused: one registered `.litertlm` model,
 - Exposes image-assisted generation over Binder/AIDL using a `ParcelFileDescriptor`.
 - Lets multiple independently signed client apps share the same service-owned runtime and model registration.
 - Uses an explicit Android permission as the client opt-in and access boundary.
-- Provides a small UI for model selection, diagnostics and direct prompt testing.
+- Provides a tabbed management UI: On-device (model selection, diagnostics and direct prompt testing), Remote (direct LAN model endpoint with authentication, TLS fingerprint and connection test) and Agents (Pydantic AI endpoint, credentials, connection test and discovered capabilities). Capability activation per conversation stays in the client app (LocalChat).
 
 ## Architecture
 

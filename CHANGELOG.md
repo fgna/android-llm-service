@@ -4,6 +4,11 @@ All notable changes to Android LLM Service will be documented here.
 
 The project follows semantic versioning where practical.
 
+## Unreleased
+
+- The management UI settings are organized into three top-level tabs: On-device (model and runtime management), Remote (direct LAN model endpoint with model, bearer token, TLS fingerprint and connection test) and Agents (Pydantic AI endpoint, credentials, connection test and discovered capabilities).
+- Saved network settings, the LocalChat network grant and the Binder/AIDL contract are unchanged. Capability activation per conversation remains in LocalChat.
+
 ## 1.0.0
 
 First public stable release.

@@ -1,8 +1,12 @@
 package de.fgna.androidllmservice
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -10,18 +14,23 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import de.fgna.androidllmservice.ui.LlmCompactMeta
+import de.fgna.androidllmservice.ui.LlmHairlineSurface
+import de.fgna.androidllmservice.ui.LlmSectionLabel
 import kotlinx.coroutines.launch
 
 @Composable
 internal fun LanSettings(provider: LanInferenceProvider, tr: (String, String) -> String) {
-    var url by remember { mutableStateOf(provider.savedBaseUrl()) }
-    var model by remember { mutableStateOf(provider.profile().modelName) }
-    var fingerprint by remember { mutableStateOf(provider.savedFingerprint()) }
-    var tokenSaved by remember { mutableStateOf(provider.hasSavedToken()) }
-    var token by remember { mutableStateOf("") }
+    var url by rememberSaveable(provider.id) { mutableStateOf(provider.savedBaseUrl()) }
+    var model by rememberSaveable(provider.id) { mutableStateOf(provider.profile().modelName) }
+    var fingerprint by rememberSaveable(provider.id) { mutableStateOf(provider.savedFingerprint()) }
+    var tokenSaved by remember(provider.id) { mutableStateOf(provider.hasSavedToken()) }
+    var token by remember(provider.id) { mutableStateOf("") }
     var ready by remember { mutableStateOf(provider.profile().ready) }
     var status by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -54,6 +63,42 @@ internal fun LanSettings(provider: LanInferenceProvider, tr: (String, String) ->
             }
         }) { Text(tr("Verbindung testen", "Test connection")) }
         if (status.isNotBlank()) Text(status)
+    }
+}
+
+internal fun supportedCapabilityNames(profile: ProviderProfile): List<String> = buildList {
+    if (profile.supportsText) add("text")
+    if (profile.supportsImage) add("image")
+}
+
+@Composable
+internal fun AgentCapabilities(provider: LanInferenceProvider, tr: (String, String) -> String) {
+    val profile = provider.profile()
+    val capabilities = supportedCapabilityNames(profile)
+    LlmHairlineSurface(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            LlmSectionLabel(tr("Erkannte Fähigkeiten", "Discovered capabilities"))
+            LlmCompactMeta(tr("Modell", "Model"), profile.modelName.ifBlank { tr("(automatisch)", "(auto)") })
+            Text(
+                if (capabilities.isEmpty()) {
+                    tr("Keine Fähigkeiten gemeldet.", "No capabilities reported.")
+                } else {
+                    tr("Fähigkeiten", "Capabilities") + ": " + capabilities.joinToString(", ")
+                },
+            )
+            HorizontalDivider()
+            Text(
+                tr(
+                    "Die Aktivierung von Fähigkeiten pro Konversation erfolgt in LocalChat.",
+                    "Capability activation per conversation happens in LocalChat.",
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 

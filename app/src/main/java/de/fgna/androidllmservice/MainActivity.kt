@@ -23,11 +23,14 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -123,6 +126,8 @@ private fun AppScreen(
     var showHelp by remember { mutableStateOf(false) }
     var networkGranted by remember { mutableStateOf(networkGrant.isGranted()) }
     var grantError by remember { mutableStateOf(false) }
+    var selectedTabId by rememberSaveable { mutableStateOf(SettingsTab.ON_DEVICE.id) }
+    val selectedTab = SettingsTabs.byId(selectedTabId)
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -159,6 +164,16 @@ private fun AppScreen(
         else -> tr("Kein Modell", "No model")
     }
 
+    val onToggleNetworkGrant: () -> Unit = {
+        if (networkGranted) {
+            networkGrant.revoke()
+            grantError = false
+        } else {
+            grantError = !networkGrant.grant()
+        }
+        networkGranted = networkGrant.isGranted()
+    }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -185,205 +200,240 @@ private fun AppScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .padding(innerPadding),
         ) {
-            if (showHelp) {
-                GuideScreen(::tr)
-            } else {
-            LlmHairlineSurface(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    LlmSectionLabel(tr("Netzwerkzugriff", "Network access"))
-                    LlmSectionLabel(tr("Direktes LAN-Modell", "Direct LAN model"))
-                    LanSettings(lanProvider, ::tr)
-                    HorizontalDivider()
-                    LlmSectionLabel("Pydantic AI · GitHub")
-                    LanSettings(agentProvider, ::tr)
-                    Text(tr("LocalChat darf Prompts an die konfigurierten Netzwerkserver senden.", "LocalChat may send prompts to the configured network servers."))
-                    OutlinedButton(onClick = {
-                        if (networkGranted) {
-                            networkGrant.revoke()
-                            grantError = false
-                        } else {
-                            grantError = !networkGrant.grant()
-                        }
-                        networkGranted = networkGrant.isGranted()
-                    }) {
-                        Text(if (networkGranted) tr("LocalChat sperren", "Revoke LocalChat") else tr("LocalChat erlauben", "Allow LocalChat"))
-                    }
-                    if (grantError) Text(tr("LocalChat nicht installiert oder Signatur nicht verfügbar.", "LocalChat not installed or signing identity unavailable."))
-                }
-            }
-            LlmHairlineSurface(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        LlmSectionLabel(tr("Modell", "Model"), modifier = Modifier.weight(1f))
-                        Text(
-                            if (current == null) tr("Nicht konfiguriert", "Not configured") else tr("Zentrale Kopie aktiv", "Shared copy active"),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-
-                    if (current == null) {
-                        Text(tr("Kein Modell importiert.", "No model imported."), style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            tr(
-                                "Der Service verwaltet eine zentrale lokale .litertlm-Modellkopie für alle Clients.",
-                                "The service manages one shared local .litertlm model copy for all clients.",
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    } else {
-                        Text(current.displayName, style = MaterialTheme.typography.titleMedium)
-                        current.sizeBytes?.let { LlmCompactMeta(tr("Größe", "Size"), formatSize(it)) }
-                        LlmCompactMeta("URI", current.uri.toString())
-                    }
-
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Button(
-                            modifier = Modifier.weight(1f),
-                            enabled = !busy,
-                            onClick = { picker.launch(arrayOf("*/*")) },
-                        ) {
-                            Text(if (current == null) tr("Modell auswählen", "Select model") else tr("Modell wechseln", "Change model"))
-                        }
-                        if (current != null) {
-                            OutlinedButton(
-                                enabled = !busy,
-                                onClick = {
-                                    busy = true
-                                    failed = false
-                                    status = tr("Modell wird entfernt …", "Removing model …")
-                                    onClearModel {
-                                        model = null
-                                        response = ""
-                                        diagnostic = ""
-                                        status = tr("Zentrale Modellkopie entfernt", "Shared model copy removed")
-                                        busy = false
-                                    }
-                                },
-                            ) { Text(tr("Entfernen", "Remove")) }
-                        }
-                    }
-
-                    if (current != null) {
-                        OutlinedButton(
-                            modifier = Modifier.fillMaxWidth(),
-                            enabled = !busy,
-                            onClick = {
-                                busy = true
-                                failed = false
-                                diagnostic = ""
-                                status = tr("Modelldatei wird geprüft …", "Checking model file …")
-                                onDiagnose(current) { result ->
-                                    busy = false
-                                    result.onSuccess {
-                                        diagnostic = buildString {
-                                            appendLine("${tr("SAF-Größe", "SAF size")}: ${it.declaredSizeBytes ?: -1}")
-                                            appendLine("${tr("FD-Größe", "FD size")}: ${it.descriptorSizeBytes}")
-                                            appendLine("/proc/self/fd ${tr("lesbar", "readable")}: ${it.procFdReadable}")
-                                            appendLine("${tr("Erste 1 MiB identisch", "First 1 MiB identical")}: ${it.procFdFirstBytesMatch}")
-                                            appendLine("SHA-256 ${tr("erste 1 MiB", "first 1 MiB")}: ${it.firstMiBSha256}")
-                                            append("Header: ${it.firstBytesHex}")
-                                        }
-                                        failed = false
-                                        status = tr("Diagnose abgeschlossen", "Diagnostics complete")
-                                    }.onFailure {
-                                        failed = true
-                                        status = it.message ?: tr("Diagnose fehlgeschlagen", "Diagnostics failed")
-                                    }
-                                }
-                            },
-                        ) { Text(tr("Modelldatei prüfen", "Check model file")) }
-                    }
-
-                    if (diagnostic.isNotBlank()) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        Text(diagnostic, style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            }
-
-            LlmHairlineSurface(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        LlmSectionLabel("Prompt", modifier = Modifier.weight(1f))
-                        Text(
-                            if (current == null) tr("Modell erforderlich", "Model required") else tr("Lokale Inferenz", "Local inference"),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    OutlinedTextField(
-                        value = prompt,
-                        onValueChange = { prompt = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = !busy,
-                        minLines = 5,
-                        maxLines = 8,
-                        textStyle = MaterialTheme.typography.bodyMedium,
+            TabRow(selectedTabIndex = SettingsTabs.all.indexOf(selectedTab)) {
+                SettingsTabs.all.forEach { tab ->
+                    Tab(
+                        selected = tab == selectedTab,
+                        onClick = { selectedTabId = tab.id },
+                        text = { Text(tab.title(isGerman)) },
                     )
-                    Button(
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = current != null && prompt.isNotBlank() && !busy,
-                        onClick = {
-                            val selected = current ?: return@Button
-                            busy = true
-                            failed = false
-                            response = ""
-                            status = tr("LiteRT-LM läuft …", "LiteRT-LM running …")
-                            onGenerate(selected, prompt) { result ->
-                                busy = false
-                                result.onSuccess {
-                                    response = it.text.ifBlank { tr("(Leere Antwort)", "(Empty response)") }
-                                    failed = false
-                                    status = "${if (it.coldStart) "Cold start" else "Warm"} · Init ${it.initializationMillis} ms · Generation ${it.generationMillis} ms"
-                                }.onFailure {
-                                    failed = true
-                                    status = it.message ?: tr("Inferenz fehlgeschlagen", "Inference failed")
+                }
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (showHelp) {
+                    GuideScreen(::tr)
+                } else {
+                    when (selectedTab) {
+                        SettingsTab.ON_DEVICE -> {
+                            LlmHairlineSurface(modifier = Modifier.fillMaxWidth()) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Row(modifier = Modifier.fillMaxWidth()) {
+                                        LlmSectionLabel(tr("Modell", "Model"), modifier = Modifier.weight(1f))
+                                        Text(
+                                            if (current == null) tr("Nicht konfiguriert", "Not configured") else tr("Zentrale Kopie aktiv", "Shared copy active"),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+
+                                    if (current == null) {
+                                        Text(tr("Kein Modell importiert.", "No model imported."), style = MaterialTheme.typography.bodyMedium)
+                                        Text(
+                                            tr(
+                                                "Der Service verwaltet eine zentrale lokale .litertlm-Modellkopie für alle Clients.",
+                                                "The service manages one shared local .litertlm model copy for all clients.",
+                                            ),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    } else {
+                                        Text(current.displayName, style = MaterialTheme.typography.titleMedium)
+                                        current.sizeBytes?.let { LlmCompactMeta(tr("Größe", "Size"), formatSize(it)) }
+                                        LlmCompactMeta("URI", current.uri.toString())
+                                    }
+
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Button(
+                                            modifier = Modifier.weight(1f),
+                                            enabled = !busy,
+                                            onClick = { picker.launch(arrayOf("*/*")) },
+                                        ) {
+                                            Text(if (current == null) tr("Modell auswählen", "Select model") else tr("Modell wechseln", "Change model"))
+                                        }
+                                        if (current != null) {
+                                            OutlinedButton(
+                                                enabled = !busy,
+                                                onClick = {
+                                                    busy = true
+                                                    failed = false
+                                                    status = tr("Modell wird entfernt …", "Removing model …")
+                                                    onClearModel {
+                                                        model = null
+                                                        response = ""
+                                                        diagnostic = ""
+                                                        status = tr("Zentrale Modellkopie entfernt", "Shared model copy removed")
+                                                        busy = false
+                                                    }
+                                                },
+                                            ) { Text(tr("Entfernen", "Remove")) }
+                                        }
+                                    }
+
+                                    if (current != null) {
+                                        OutlinedButton(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            enabled = !busy,
+                                            onClick = {
+                                                busy = true
+                                                failed = false
+                                                diagnostic = ""
+                                                status = tr("Modelldatei wird geprüft …", "Checking model file …")
+                                                onDiagnose(current) { result ->
+                                                    busy = false
+                                                    result.onSuccess {
+                                                        diagnostic = buildString {
+                                                            appendLine("${tr("SAF-Größe", "SAF size")}: ${it.declaredSizeBytes ?: -1}")
+                                                            appendLine("${tr("FD-Größe", "FD size")}: ${it.descriptorSizeBytes}")
+                                                            appendLine("/proc/self/fd ${tr("lesbar", "readable")}: ${it.procFdReadable}")
+                                                            appendLine("${tr("Erste 1 MiB identisch", "First 1 MiB identical")}: ${it.procFdFirstBytesMatch}")
+                                                            appendLine("SHA-256 ${tr("erste 1 MiB", "first 1 MiB")}: ${it.firstMiBSha256}")
+                                                            append("Header: ${it.firstBytesHex}")
+                                                        }
+                                                        failed = false
+                                                        status = tr("Diagnose abgeschlossen", "Diagnostics complete")
+                                                    }.onFailure {
+                                                        failed = true
+                                                        status = it.message ?: tr("Diagnose fehlgeschlagen", "Diagnostics failed")
+                                                    }
+                                                }
+                                            },
+                                        ) { Text(tr("Modelldatei prüfen", "Check model file")) }
+                                    }
+
+                                    if (diagnostic.isNotBlank()) {
+                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                        Text(diagnostic, style = MaterialTheme.typography.bodySmall)
+                                    }
                                 }
                             }
-                        },
-                    ) { Text(if (busy) tr("Läuft …", "Running …") else tr("Lokal ausführen", "Run locally")) }
-                }
-            }
 
-            LlmHairlineSurface(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            LlmSectionLabel("Output")
-                            Text(
-                                status,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = when {
-                                    failed -> MaterialTheme.colorScheme.error
-                                    response.isNotBlank() -> MaterialTheme.colorScheme.tertiary
-                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                            )
+                            LlmHairlineSurface(modifier = Modifier.fillMaxWidth()) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Row(modifier = Modifier.fillMaxWidth()) {
+                                        LlmSectionLabel("Prompt", modifier = Modifier.weight(1f))
+                                        Text(
+                                            if (current == null) tr("Modell erforderlich", "Model required") else tr("Lokale Inferenz", "Local inference"),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    OutlinedTextField(
+                                        value = prompt,
+                                        onValueChange = { prompt = it },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        enabled = !busy,
+                                        minLines = 5,
+                                        maxLines = 8,
+                                        textStyle = MaterialTheme.typography.bodyMedium,
+                                    )
+                                    Button(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        enabled = current != null && prompt.isNotBlank() && !busy,
+                                        onClick = {
+                                            val selected = current ?: return@Button
+                                            busy = true
+                                            failed = false
+                                            response = ""
+                                            status = tr("LiteRT-LM läuft …", "LiteRT-LM running …")
+                                            onGenerate(selected, prompt) { result ->
+                                                busy = false
+                                                result.onSuccess {
+                                                    response = it.text.ifBlank { tr("(Leere Antwort)", "(Empty response)") }
+                                                    failed = false
+                                                    status = "${if (it.coldStart) "Cold start" else "Warm"} · Init ${it.initializationMillis} ms · Generation ${it.generationMillis} ms"
+                                                }.onFailure {
+                                                    failed = true
+                                                    status = it.message ?: tr("Inferenz fehlgeschlagen", "Inference failed")
+                                                }
+                                            }
+                                        },
+                                    ) { Text(if (busy) tr("Läuft …", "Running …") else tr("Lokal ausführen", "Run locally")) }
+                                }
+                            }
+
+                            LlmHairlineSurface(modifier = Modifier.fillMaxWidth()) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Row(modifier = Modifier.fillMaxWidth()) {
+                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            LlmSectionLabel("Output")
+                                            Text(
+                                                status,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = when {
+                                                    failed -> MaterialTheme.colorScheme.error
+                                                    response.isNotBlank() -> MaterialTheme.colorScheme.tertiary
+                                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        response.ifBlank { if (busy) tr("Inferenz läuft …", "Inference running …") else tr("Noch keine Antwort.", "No response yet.") },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                    )
+                                }
+                            }
+                        }
+
+                        SettingsTab.REMOTE -> {
+                            LlmHairlineSurface(modifier = Modifier.fillMaxWidth()) {
+                                Column(modifier = Modifier.padding(12.dp)) {
+                                    LlmSectionLabel(tr("Direktes LAN-Modell", "Direct LAN model"))
+                                    LanSettings(lanProvider, ::tr)
+                                }
+                            }
+                            NetworkAccessCard(networkGranted, grantError, onToggleNetworkGrant, ::tr)
+                        }
+
+                        SettingsTab.AGENTS -> {
+                            LlmHairlineSurface(modifier = Modifier.fillMaxWidth()) {
+                                Column(modifier = Modifier.padding(12.dp)) {
+                                    LlmSectionLabel("Pydantic AI · GitHub")
+                                    LanSettings(agentProvider, ::tr)
+                                }
+                            }
+                            AgentCapabilities(agentProvider, ::tr)
+                            NetworkAccessCard(networkGranted, grantError, onToggleNetworkGrant, ::tr)
                         }
                     }
-                    Text(
-                        response.ifBlank { if (busy) tr("Inferenz läuft …", "Inference running …") else tr("Noch keine Antwort.", "No response yet.") },
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun NetworkAccessCard(
+    networkGranted: Boolean,
+    grantError: Boolean,
+    onToggle: () -> Unit,
+    tr: (String, String) -> String,
+) {
+    LlmHairlineSurface(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            LlmSectionLabel(tr("Netzwerkzugriff", "Network access"))
+            Text(tr("LocalChat darf Prompts an die konfigurierten Netzwerkserver senden.", "LocalChat may send prompts to the configured network servers."))
+            OutlinedButton(onClick = onToggle) {
+                Text(if (networkGranted) tr("LocalChat sperren", "Revoke LocalChat") else tr("LocalChat erlauben", "Allow LocalChat"))
             }
+            if (grantError) Text(tr("LocalChat nicht installiert oder Signatur nicht verfügbar.", "LocalChat not installed or signing identity unavailable."))
         }
     }
 }
