@@ -99,8 +99,8 @@ class MainActivity : ComponentActivity() {
 private fun AppScreen(
     initialModel: RegisteredModel?,
     networkGrant: NetworkClientGrant,
-    lanProvider: LanInferenceProvider,
-    agentProvider: LanInferenceProvider,
+    lanProvider: LanEndpointProvider,
+    agentProvider: LanEndpointProvider,
     onRegisterModel: (Uri, (Result<RegisteredModel>) -> Unit) -> Unit,
     onClearModel: ((() -> Unit) -> Unit),
     onGenerate: (RegisteredModel, String, (Result<GenerationResult>) -> Unit) -> Unit,

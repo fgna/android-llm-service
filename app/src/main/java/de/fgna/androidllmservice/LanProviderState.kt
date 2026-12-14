@@ -24,7 +24,7 @@ internal class LanProviderState(
     val discovery: MutableState<CapabilityDiscovery>,
 ) {
     companion object {
-        fun forProvider(provider: LanInferenceProvider): LanProviderState {
+        fun forProvider(provider: LanEndpointProvider): LanProviderState {
             val profile = provider.profile()
             return forSavedValues(
                 baseUrl = provider.savedBaseUrl(),

@@ -64,6 +64,52 @@ class Issue50SettingsTabsTest(unittest.TestCase):
         self.assertNotIn("supportedCapabilityNames", lan_settings)
         self.assertIn("when (discovery)", lan_settings)
 
+    def test_connection_and_save_behavior_is_delegated_to_the_endpoint_session(self):
+        lan_settings = read("LanSettings.kt")
+        self.assertIn("remember(provider.id) { LanEndpointSession(provider, state, tr) }", lan_settings)
+        self.assertIn("onClick = { session.save() }", lan_settings)
+        self.assertIn("scope.launch { session.runConnectionTest() }", lan_settings)
+
+    def test_settings_ui_consumes_the_endpoint_provider_seam(self):
+        self.assertIn("provider: LanEndpointProvider", read("LanSettings.kt"))
+        self.assertIn("fun forProvider(provider: LanEndpointProvider)", read("LanProviderState.kt"))
+        self.assertIn(": InferenceProvider, LanEndpointProvider", read("LanInferenceProvider.kt"))
+        main = read("MainActivity.kt")
+        self.assertIn("lanProvider: LanEndpointProvider", main)
+        self.assertIn("agentProvider: LanEndpointProvider", main)
+
+    def test_capability_display_mapping_drives_the_agents_tab(self):
+        lan_settings = read("LanSettings.kt")
+        self.assertIn("capabilityDiscoveryDisplay(state.discovery.value, tr)", lan_settings)
+        self.assertIn("display.modelName", lan_settings)
+        self.assertIn("display.lines.forEach", lan_settings)
+
+    def test_behavioral_regression_tests_drive_production_session_and_state(self):
+        tests = (
+            REPO_ROOT
+            / "app"
+            / "src"
+            / "test"
+            / "java"
+            / "de"
+            / "fgna"
+            / "androidllmservice"
+            / "SettingsTabsTest.kt"
+        ).read_text(encoding="utf-8")
+        for fragment in (
+            "fun draftsSurviveTabNavigationAndStaySeparatePerProvider()",
+            "fun recreatedScreenReloadsSavedValuesAndNeverRestoresTokenDrafts()",
+            "fun successfulConnectionTestPublishesDiscoveredCapabilities()",
+            "fun savingEndpointSettingsInvalidatesPreviouslyDiscoveredCapabilities()",
+            "fun failedSaveKeepsDraftsAndDiscoveryUntouched()",
+            "LanProviderState.forProvider(",
+            "LanEndpointSession(",
+            "runConnectionTest()",
+            "session.save()",
+            "capabilityDiscoveryDisplay(",
+        ):
+            self.assertIn(fragment, tests)
+
     def test_network_access_control_is_preserved_for_both_network_tabs(self):
         source = read("MainActivity.kt")
         self.assertGreaterEqual(source.count("NetworkAccessCard(networkGranted"), 2)
