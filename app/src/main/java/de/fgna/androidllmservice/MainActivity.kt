@@ -128,6 +128,8 @@ private fun AppScreen(
     var grantError by remember { mutableStateOf(false) }
     var selectedTabId by rememberSaveable { mutableStateOf(SettingsTab.ON_DEVICE.id) }
     val selectedTab = SettingsTabs.byId(selectedTabId)
+    val lanState = remember(lanProvider) { LanProviderState.forProvider(lanProvider) }
+    val agentState = remember(agentProvider) { LanProviderState.forProvider(agentProvider) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -396,7 +398,7 @@ private fun AppScreen(
                             LlmHairlineSurface(modifier = Modifier.fillMaxWidth()) {
                                 Column(modifier = Modifier.padding(12.dp)) {
                                     LlmSectionLabel(tr("Direktes LAN-Modell", "Direct LAN model"))
-                                    LanSettings(lanProvider, ::tr)
+                                    LanSettings(lanProvider, lanState, ::tr)
                                 }
                             }
                             NetworkAccessCard(networkGranted, grantError, onToggleNetworkGrant, ::tr)
@@ -406,10 +408,10 @@ private fun AppScreen(
                             LlmHairlineSurface(modifier = Modifier.fillMaxWidth()) {
                                 Column(modifier = Modifier.padding(12.dp)) {
                                     LlmSectionLabel("Pydantic AI · GitHub")
-                                    LanSettings(agentProvider, ::tr)
+                                    LanSettings(agentProvider, agentState, ::tr)
                                 }
                             }
-                            AgentCapabilities(agentProvider, ::tr)
+                            AgentCapabilities(agentState, ::tr)
                             NetworkAccessCard(networkGranted, grantError, onToggleNetworkGrant, ::tr)
                         }
                     }

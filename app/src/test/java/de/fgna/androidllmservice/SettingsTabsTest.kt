@@ -41,27 +41,56 @@ class SettingsTabsTest {
     }
 
     @Test
-    fun agentCapabilitiesFollowTheProviderProfile() {
+    fun undiscoveredStatesNeverClaimCapabilities() {
+        assertEquals(CapabilityDiscovery.NotConfigured, initialCapabilityDiscovery(ready = false))
+        assertEquals(CapabilityDiscovery.Untested, initialCapabilityDiscovery(ready = true))
+    }
+
+    @Test
+    fun connectionTestRecordsOnlyTheCapabilitiesItObserved() {
         assertEquals(
-            listOf("text"),
-            supportedCapabilityNames(profile(supportsText = true, supportsImage = false)),
-        )
-        assertEquals(
-            listOf("text", "image"),
-            supportedCapabilityNames(profile(supportsText = true, supportsImage = true)),
-        )
-        assertEquals(
-            emptyList<String>(),
-            supportedCapabilityNames(profile(supportsText = false, supportsImage = false)),
+            CapabilityDiscovery.Discovered(listOf("text"), "test-model"),
+            capabilityDiscoveredByConnectionTest("test-model"),
         )
     }
 
-    private fun profile(supportsText: Boolean, supportsImage: Boolean) = ProviderProfile(
-        id = "agent",
-        label = "Pydantic AI · GitHub",
-        modelName = "test-model",
-        ready = true,
-        supportsText = supportsText,
-        supportsImage = supportsImage,
-    )
+    @Test
+    fun discoveryFailureIsReportedAsFailureState() {
+        val discovery = CapabilityDiscovery.Failed("Connection refused or unreachable")
+        assertEquals("Connection refused or unreachable", (discovery as CapabilityDiscovery.Failed).reason)
+    }
+
+    @Test
+    fun draftsSurviveTabNavigationAndStaySeparatePerProvider() {
+        val remote = LanProviderState.forSavedValues("https://remote.example/v1", "remote-model", "", ready = false)
+        val agents = LanProviderState.forSavedValues("https://agents.example/v1", "agents-model", "", ready = false)
+
+        remote.url.value = "https://draft.example/v1"
+        remote.token.value = "draft-token"
+        remote.discovery.value = CapabilityDiscovery.Failed("Network timeout")
+        agents.url.value = "https://other.example/v1"
+
+        assertEquals("https://draft.example/v1", remote.url.value)
+        assertEquals("draft-token", remote.token.value)
+        assertEquals("Network timeout", (remote.discovery.value as CapabilityDiscovery.Failed).reason)
+        assertEquals("https://other.example/v1", agents.url.value)
+        assertEquals("", agents.token.value)
+        assertEquals(CapabilityDiscovery.NotConfigured, agents.discovery.value)
+    }
+
+    @Test
+    fun recreatedScreenReloadsSavedValuesAndNeverRestoresTokenDrafts() {
+        val first = LanProviderState.forSavedValues("https://saved.example/v1", "saved-model", "fingerprint", ready = true)
+        first.url.value = "https://unsaved.example/v1"
+        first.model.value = "unsaved-model"
+        first.fingerprint.value = "unsaved-fingerprint"
+        first.token.value = "secret-token"
+
+        val recreated = LanProviderState.forSavedValues("https://saved.example/v1", "saved-model", "fingerprint", ready = true)
+        assertEquals("https://saved.example/v1", recreated.url.value)
+        assertEquals("saved-model", recreated.model.value)
+        assertEquals("fingerprint", recreated.fingerprint.value)
+        assertEquals("", recreated.token.value)
+        assertEquals(CapabilityDiscovery.Untested, recreated.discovery.value)
+    }
 }

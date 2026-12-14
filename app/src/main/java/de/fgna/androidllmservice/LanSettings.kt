@@ -14,7 +14,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -25,13 +24,13 @@ import de.fgna.androidllmservice.ui.LlmSectionLabel
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun LanSettings(provider: LanInferenceProvider, tr: (String, String) -> String) {
-    var url by rememberSaveable(provider.id) { mutableStateOf(provider.savedBaseUrl()) }
-    var model by rememberSaveable(provider.id) { mutableStateOf(provider.profile().modelName) }
-    var fingerprint by rememberSaveable(provider.id) { mutableStateOf(provider.savedFingerprint()) }
+internal fun LanSettings(provider: LanInferenceProvider, state: LanProviderState, tr: (String, String) -> String) {
+    var url by state.url
+    var model by state.model
+    var fingerprint by state.fingerprint
+    var token by state.token
     var tokenSaved by remember(provider.id) { mutableStateOf(provider.hasSavedToken()) }
-    var token by remember(provider.id) { mutableStateOf("") }
-    var ready by remember { mutableStateOf(provider.profile().ready) }
+    var ready by remember(provider.id) { mutableStateOf(provider.profile().ready) }
     var status by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -44,7 +43,11 @@ internal fun LanSettings(provider: LanInferenceProvider, tr: (String, String) ->
         Button(enabled = !busy && url.isNotBlank() && model.isNotBlank() && (token.isNotBlank() || tokenSaved), onClick = {
             val result = runCatching { provider.configure(url, model, token, fingerprint) }
             status = if (result.isSuccess) tr("Gespeichert", "Saved") else tr("Konfiguration fehlgeschlagen", "Configuration failed")
-            if (result.isSuccess) { token = ""; tokenSaved = provider.hasSavedToken() }
+            if (result.isSuccess) {
+                token = ""
+                tokenSaved = provider.hasSavedToken()
+                state.discovery.value = initialCapabilityDiscovery(provider.profile().ready)
+            }
             ready = provider.profile().ready
         }) { Text(tr("Speichern", "Save")) }
         Button(enabled = ready && !busy, onClick = {
@@ -53,10 +56,12 @@ internal fun LanSettings(provider: LanInferenceProvider, tr: (String, String) ->
                 try {
                     val result = provider.generate("Reply with OK.")
                     status = tr("Test erfolgreich", "Test passed") + " (" + result.generationMillis + " ms)"
+                    state.discovery.value = capabilityDiscoveredByConnectionTest(result.modelName)
                 } catch (failure: kotlinx.coroutines.CancellationException) {
                     throw failure
                 } catch (failure: Exception) {
                     status = tr("Verbindungstest fehlgeschlagen", "Connection test failed") + ": " + lanDiagnostic(failure)
+                    state.discovery.value = CapabilityDiscovery.Failed(lanDiagnostic(failure))
                 } finally {
                     busy = false
                 }
@@ -66,29 +71,36 @@ internal fun LanSettings(provider: LanInferenceProvider, tr: (String, String) ->
     }
 }
 
-internal fun supportedCapabilityNames(profile: ProviderProfile): List<String> = buildList {
-    if (profile.supportsText) add("text")
-    if (profile.supportsImage) add("image")
-}
-
 @Composable
-internal fun AgentCapabilities(provider: LanInferenceProvider, tr: (String, String) -> String) {
-    val profile = provider.profile()
-    val capabilities = supportedCapabilityNames(profile)
+internal fun AgentCapabilities(state: LanProviderState, tr: (String, String) -> String) {
+    val discovery = state.discovery.value
     LlmHairlineSurface(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             LlmSectionLabel(tr("Erkannte Fähigkeiten", "Discovered capabilities"))
-            LlmCompactMeta(tr("Modell", "Model"), profile.modelName.ifBlank { tr("(automatisch)", "(auto)") })
-            Text(
-                if (capabilities.isEmpty()) {
-                    tr("Keine Fähigkeiten gemeldet.", "No capabilities reported.")
-                } else {
-                    tr("Fähigkeiten", "Capabilities") + ": " + capabilities.joinToString(", ")
-                },
-            )
+            when (discovery) {
+                CapabilityDiscovery.NotConfigured -> Text(
+                    tr(
+                        "Nicht konfiguriert. Fähigkeiten werden durch den Verbindungstest erkannt.",
+                        "Not configured. Capabilities are discovered by the connection test.",
+                    ),
+                )
+                CapabilityDiscovery.Untested -> Text(
+                    tr(
+                        "Noch nicht erkannt. Teste die Verbindung, um Fähigkeiten zu erkennen.",
+                        "Not discovered yet. Test the connection to discover capabilities.",
+                    ),
+                )
+                is CapabilityDiscovery.Discovered -> {
+                    LlmCompactMeta(tr("Modell", "Model"), discovery.modelName.ifBlank { tr("(automatisch)", "(auto)") })
+                    Text(tr("Fähigkeiten", "Capabilities") + ": " + discovery.capabilities.joinToString(", "))
+                }
+                is CapabilityDiscovery.Failed -> Text(
+                    tr("Fähigkeitserkennung fehlgeschlagen", "Capability discovery failed") + ": " + discovery.reason,
+                )
+            }
             HorizontalDivider()
             Text(
                 tr(

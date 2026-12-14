@@ -37,12 +37,32 @@ class Issue50SettingsTabsTest(unittest.TestCase):
 
     def test_remote_tab_uses_direct_lan_provider_settings(self):
         source = read("MainActivity.kt")
-        self.assertIn("LanSettings(lanProvider, ::tr)", source)
+        self.assertIn("LanSettings(lanProvider, lanState, ::tr)", source)
 
     def test_agents_tab_uses_agent_provider_settings_and_capabilities(self):
         source = read("MainActivity.kt")
-        self.assertIn("LanSettings(agentProvider, ::tr)", source)
-        self.assertIn("AgentCapabilities(agentProvider, ::tr)", source)
+        self.assertIn("LanSettings(agentProvider, agentState, ::tr)", source)
+        self.assertIn("AgentCapabilities(agentState, ::tr)", source)
+
+    def test_network_form_drafts_are_retained_across_tab_navigation(self):
+        source = read("MainActivity.kt")
+        self.assertIn("LanProviderState.forProvider(lanProvider)", source)
+        self.assertIn("LanProviderState.forProvider(agentProvider)", source)
+        lan_settings = read("LanSettings.kt")
+        for fragment in ("var url by state.url", "var model by state.model", "var fingerprint by state.fingerprint", "var token by state.token"):
+            self.assertIn(fragment, lan_settings)
+        self.assertNotIn("rememberSaveable", lan_settings)
+
+    def test_agent_capabilities_use_discovery_state_not_hardcoded_flags(self):
+        state_source = read("LanProviderState.kt")
+        for fragment in ("NotConfigured", "Untested", "Discovered", "Failed"):
+            self.assertIn(fragment, state_source)
+        lan_settings = read("LanSettings.kt")
+        self.assertIn("capabilityDiscoveredByConnectionTest(result.modelName)", lan_settings)
+        self.assertIn("CapabilityDiscovery.Failed(lanDiagnostic(failure))", lan_settings)
+        self.assertIn("state.discovery.value", lan_settings)
+        self.assertNotIn("supportedCapabilityNames", lan_settings)
+        self.assertIn("when (discovery)", lan_settings)
 
     def test_network_access_control_is_preserved_for_both_network_tabs(self):
         source = read("MainActivity.kt")
@@ -87,6 +107,12 @@ class Issue50SettingsTabsTest(unittest.TestCase):
             '"certificate-sha256"',
         ):
             self.assertIn(fragment, source)
+
+    def test_documentation_matches_verified_discovery_behavior(self):
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        changelog = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        self.assertIn("discovered by the connection test", readme)
+        self.assertIn("discovered by the connection test", changelog)
 
 
 if __name__ == "__main__":
