@@ -53,40 +53,77 @@ internal suspend fun readLanResponse(
     }
 }
 
-internal class LanInferenceProvider(context: Context) : InferenceProvider {
-    override val id: String = ProviderIds.LAN
-    private val preferences = context.getSharedPreferences("lan-provider", Context.MODE_PRIVATE)
+internal interface LanEndpointProvider {
+    val id: String
+
+    fun savedBaseUrl(): String
+
+    fun savedFingerprint(): String
+
+    fun hasSavedToken(): Boolean
+
+    fun profile(): ProviderProfile
+
+    fun configure(baseUrl: String, model: String, token: String = "", fingerprint: String = "")
+
+    suspend fun generate(prompt: String): GenerationResult
+}
+
+internal class LanInferenceProvider(context: Context, private val agent: Boolean = false) : InferenceProvider, LanEndpointProvider {
+    override val id: String = if (agent) "agent" else ProviderIds.LAN
+    private val preferences = context.getSharedPreferences(if (agent) "agent-provider" else "lan-provider", Context.MODE_PRIVATE)
 
     override fun profile(): ProviderProfile {
         val config = currentConfig()
         return ProviderProfile(
             id = id,
-            label = "LAN",
+            label = if (agent) "Pydantic AI · GitHub" else "LAN",
             modelName = config.normalizedModel,
-            ready = config.isValid,
+            ready = config.isValid && isSecureLanUrl(config.normalizedBaseUrl) && preferences.contains(KEY_TOKEN),
             supportsImage = false,
         )
     }
 
-    fun configure(baseUrl: String, model: String) {
+    override fun savedBaseUrl(): String = currentConfig().normalizedBaseUrl
+    override fun savedFingerprint(): String = preferences.getString(KEY_PIN, "").orEmpty()
+    override fun hasSavedToken(): Boolean = preferences.contains(KEY_TOKEN)
+
+    @Synchronized
+    override fun configure(baseUrl: String, model: String, token: String, fingerprint: String) {
         val config = LanProviderConfig(baseUrl, model.ifBlank { AUTO_MODEL })
-        require(config.isValid) { "LAN provider requires an http(s) base URL and non-blank model." }
+        require(isSecureLanUrl(config.normalizedBaseUrl) && config.isValid) { "HTTPS endpoint and model required." }
+        val pin = if (fingerprint.isBlank()) "" else normalizeCertificateFingerprint(fingerprint)
+        val snapshot = preferences.all
+        val encrypted = if (token.isEmpty()) {
+            require(config.normalizedBaseUrl == currentConfig(snapshot).normalizedBaseUrl &&
+                pin == (snapshot[KEY_PIN] as? String ?: "")) { "Re-enter token when changing endpoint or certificate." }
+            snapshot[KEY_TOKEN] as? String ?: throw IllegalArgumentException("Token required.")
+        } else {
+            require(token.length >= 32 && token.all { it.code in 33..126 } && token.any { it != '*' }) { "Valid bearer token required." }
+            LanTokenCipher.encrypt(token)
+        }
         preferences.edit()
             .putString(KEY_BASE_URL, config.normalizedBaseUrl)
             .putString(KEY_MODEL, config.normalizedModel)
-            .apply()
+            .putString(KEY_TOKEN, encrypted)
+            .putString(KEY_PIN, pin)
+            .commit().also { check(it) { "Configuration could not be saved." } }
     }
 
     override suspend fun generate(prompt: String): GenerationResult = withContext(Dispatchers.IO) {
         try {
-            val config = currentConfig()
-        if (!config.isValid) {
+            val snapshot = preferences.all
+        val config = currentConfig(snapshot)
+        val encrypted = snapshot[KEY_TOKEN] as? String
+        if (!config.isValid || !isSecureLanUrl(config.normalizedBaseUrl) || encrypted == null) {
             throw ProviderException(
                 ProviderErrorCodes.PROVIDER_NOT_READY,
-                "LAN provider is not configured with a valid http(s) base URL and model.",
+                "LAN provider requires HTTPS and owner-configured credentials.",
             )
         }
-        val resolvedModel = resolveModel(config)
+        val token = LanTokenCipher.decrypt(encrypted)
+        val pin = snapshot[KEY_PIN] as? String ?: ""
+        val resolvedModel = resolveModel(config, token, pin)
 
         val request = JSONObject()
             .put("model", resolvedModel)
@@ -97,7 +134,10 @@ internal class LanInferenceProvider(context: Context) : InferenceProvider {
             )
 
         val started = System.nanoTime()
-        val connection = (URL(chatCompletionsUrl(config.normalizedBaseUrl)).openConnection() as HttpURLConnection).apply {
+        val connection = (URL(chatCompletionsUrl(config.normalizedBaseUrl)).openConnection() as javax.net.ssl.HttpsURLConnection).apply {
+            if (pin.isNotBlank()) sslSocketFactory = pinnedLanSocketFactory(pin)
+            instanceFollowRedirects = false
+            setRequestProperty("Authorization", "Bearer $token")
             requestMethod = "POST"
             connectTimeout = 10_000
             readTimeout = 120_000
@@ -110,7 +150,7 @@ internal class LanInferenceProvider(context: Context) : InferenceProvider {
         if (status !in 200..299) {
                 throw ProviderException(
                     classifyLanHttpFailure(responseBody),
-                    "LAN provider returned HTTP $status${responseBody.takeIf { it.isNotBlank() }?.let { ": $it" }.orEmpty()}",
+                    "LAN provider returned HTTP $status",
                 )
             }
 
@@ -138,10 +178,13 @@ internal class LanInferenceProvider(context: Context) : InferenceProvider {
         }
     }
 
-    private suspend fun resolveModel(config: LanProviderConfig): String {
+    private suspend fun resolveModel(config: LanProviderConfig, token: String, pin: String): String {
         if (!config.normalizedModel.equals(AUTO_MODEL, ignoreCase = true)) return config.normalizedModel
 
-        val connection = (URL(modelsUrl(config.normalizedBaseUrl)).openConnection() as HttpURLConnection).apply {
+        val connection = (URL(modelsUrl(config.normalizedBaseUrl)).openConnection() as javax.net.ssl.HttpsURLConnection).apply {
+            if (pin.isNotBlank()) sslSocketFactory = pinnedLanSocketFactory(pin)
+            instanceFollowRedirects = false
+            setRequestProperty("Authorization", "Bearer $token")
             requestMethod = "GET"
             connectTimeout = 5_000
             readTimeout = 5_000
@@ -165,10 +208,9 @@ internal class LanInferenceProvider(context: Context) : InferenceProvider {
         return model
     }
 
-    private fun currentConfig(): LanProviderConfig {
+    private fun currentConfig(snapshot: Map<String, *> = preferences.all): LanProviderConfig {
         // Editor.apply() publishes a complete in-memory update. Reading getAll() once
         // gives generation and profile calls one matching endpoint/model snapshot.
-        val snapshot = preferences.all
         return LanProviderConfig(
             baseUrl = snapshot[KEY_BASE_URL] as? String ?: "",
             model = snapshot[KEY_MODEL] as? String ?: "",
@@ -193,6 +235,14 @@ internal class LanInferenceProvider(context: Context) : InferenceProvider {
     private companion object {
         const val KEY_BASE_URL = "base-url"
         const val KEY_MODEL = "model"
+        const val KEY_TOKEN = "encrypted-token"
+        const val KEY_PIN = "certificate-sha256"
         const val AUTO_MODEL = "auto"
     }
 }
+
+internal fun isSecureLanUrl(value: String): Boolean = runCatching {
+    val uri = java.net.URI(value)
+    uri.scheme == "https" && !uri.host.isNullOrBlank() && uri.userInfo == null &&
+        uri.query == null && uri.fragment == null && (uri.port == -1 || uri.port in 1..65535)
+}.getOrDefault(false)

@@ -30,14 +30,18 @@ class LlmBinderService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val modelStore by lazy { ModelStore(this) }
     private val providers by lazy { ProviderRegistry(this, modelStore) }
+    private val networkGrant by lazy { NetworkClientGrant(this) }
     private val requests = ConcurrentHashMap<RequestKey, ActiveRequest>()
 
     private val binder = object : ILlmService.Stub() {
         override fun isModelReady(): Boolean = modelStore.current() != null
         override fun getActiveModelName(): String = modelStore.current()?.displayName.orEmpty()
-        override fun getProviderProfilesJson(): String = providers.profilesJson()
+        override fun getProviderProfilesJson(): String = providers.profilesJson(canUseNetworkProvider(Binder.getCallingUid()))
 
         override fun configureLanProvider(baseUrl: String?, model: String?) {
+            if (Binder.getCallingUid() != applicationInfo.uid) {
+                throw SecurityException("Network configuration is restricted to the service owner.")
+            }
             providers.configureLan(baseUrl.orEmpty(), model.orEmpty())
         }
 
@@ -185,6 +189,10 @@ class LlmBinderService : Service() {
                 )
                 return
             }
+        if (provider.id != ProviderIds.ON_DEVICE && !canUseNetworkProvider(callerUid)) {
+            callbacks.onError("PROVIDER_ACCESS_DENIED", "Network provider access has not been granted.")
+            return
+        }
         if (!provider.profile().ready) {
             callbacks.onError(
                 ProviderErrorCodes.PROVIDER_NOT_READY,
@@ -196,6 +204,9 @@ class LlmBinderService : Service() {
         lateinit var active: ActiveRequest
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
+                if (provider.id != ProviderIds.ON_DEVICE && !canUseNetworkProvider(callerUid)) {
+                    throw ProviderException("PROVIDER_ACCESS_DENIED", "Network provider access has been revoked.")
+                }
                 val result = provider.generate(cleanPrompt)
                 if (requests.remove(requestKey, active)) {
                     callbacks.onSuccess(result)
@@ -222,6 +233,8 @@ class LlmBinderService : Service() {
         }
         job.start()
     }
+
+    private fun canUseNetworkProvider(uid: Int): Boolean = networkGrant.allows(uid)
 
     private fun safeSuccess(callback: ILlmCallback, result: GenerationResult) {
         try {
