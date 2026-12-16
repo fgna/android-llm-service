@@ -97,7 +97,11 @@ class LlmBinderService : Service() {
 
         override fun getAgentCapabilitiesJson(): String {
             if (!canUseNetworkProvider(Binder.getCallingUid())) throw SecurityException("Network access denied")
-            return kotlinx.coroutines.runBlocking { providers.agentCapabilitiesJson() }
+            return try {
+                kotlinx.coroutines.runBlocking { providers.agentCapabilitiesJson() }
+            } catch (failure: Exception) {
+                throw CapabilityDiscoveryFailure.translate(failure)
+            }
         }
 
         override fun generateWithCapabilities(requestId: String?, profileId: String?, prompt: String?,
