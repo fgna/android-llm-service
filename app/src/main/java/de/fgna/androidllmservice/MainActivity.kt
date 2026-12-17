@@ -407,7 +407,7 @@ internal fun AppScreen(
                         SettingsTab.AGENTS -> {
                             LlmHairlineSurface(modifier = Modifier.fillMaxWidth()) {
                                 Column(modifier = Modifier.padding(12.dp)) {
-                                    LlmSectionLabel("Pydantic AI · GitHub")
+                                    LlmSectionLabel("Pydantic AI")
                                     LanSettings(agentProvider, agentState, ::tr)
                                 }
                             }

@@ -16,6 +16,8 @@ internal class ProviderRegistry(context: Context, modelStore: ModelStore) {
         else -> throw IllegalArgumentException("Unknown provider profile '$id'.")
     }
 
+    suspend fun agentCapabilitiesJson(): String = agent.discoverCapabilities()
+
     fun configureLan(baseUrl: String, model: String) {
         lan.configure(baseUrl, model)
     }

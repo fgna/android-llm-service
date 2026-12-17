@@ -36,18 +36,33 @@ internal suspend fun readLanResponse(
     requestBody: String? = null,
 ): LanHttpResponse = suspendCancellableCoroutine { continuation ->
     continuation.invokeOnCancellation { connection.disconnect() }
+    val started = System.nanoTime()
+    var phase = "connect/TLS"
+    var httpStatus: Int? = null
     try {
+        connection.connect()
         if (requestBody != null) {
+            phase = "request upload"
             connection.outputStream.bufferedWriter(Charsets.UTF_8).use { it.write(requestBody) }
         }
+        phase = "response headers"
         val status = connection.responseCode
+        httpStatus = status
+        phase = "response body"
         val body = (if (status in 200..299) connection.inputStream else connection.errorStream)
             ?.bufferedReader(Charsets.UTF_8)
             ?.use { it.readText() }
             .orEmpty()
         if (continuation.isActive) continuation.resume(LanHttpResponse(status, body))
     } catch (failure: Throwable) {
-        if (continuation.isActive) continuation.resumeWithException(failure)
+        if (continuation.isActive) {
+            val reported = if (failure is IOException) IOException(
+                "Phase: $phase; HTTP: ${httpStatus ?: "none"}; " +
+                    "Error: ${failure.javaClass.simpleName}; " +
+                    "Elapsed: ${(System.nanoTime() - started) / 1_000_000} ms", failure
+            ) else failure
+            continuation.resumeWithException(reported)
+        }
     } finally {
         connection.disconnect()
     }
@@ -77,7 +92,7 @@ internal class LanInferenceProvider(context: Context, private val agent: Boolean
         val config = currentConfig()
         return ProviderProfile(
             id = id,
-            label = if (agent) "Pydantic AI · GitHub" else "LAN",
+            label = if (agent) "Pydantic AI" else "LAN",
             modelName = config.normalizedModel,
             ready = config.isValid && isSecureLanUrl(config.normalizedBaseUrl) && preferences.contains(KEY_TOKEN),
             supportsImage = false,
@@ -110,7 +125,9 @@ internal class LanInferenceProvider(context: Context, private val agent: Boolean
             .commit().also { check(it) { "Configuration could not be saved." } }
     }
 
-    override suspend fun generate(prompt: String): GenerationResult = withContext(Dispatchers.IO) {
+    override suspend fun generate(prompt: String): GenerationResult = generateWithCapabilities(prompt, JSONArray())
+
+    suspend fun generateWithCapabilities(prompt: String, capabilities: JSONArray, publicQuery: String? = null): GenerationResult = withContext(Dispatchers.IO) {
         try {
             val snapshot = preferences.all
         val config = currentConfig(snapshot)
@@ -133,6 +150,11 @@ internal class LanInferenceProvider(context: Context, private val agent: Boolean
                 JSONArray().put(JSONObject().put("role", "user").put("content", prompt)),
             )
 
+        if (agent) {
+            request.put("capabilities", capabilities)
+            if (publicQuery != null) request.put("public_query", publicQuery)
+        }
+
         val started = System.nanoTime()
         val connection = (URL(chatCompletionsUrl(config.normalizedBaseUrl)).openConnection() as javax.net.ssl.HttpsURLConnection).apply {
             if (pin.isNotBlank()) sslSocketFactory = pinnedLanSocketFactory(pin)
@@ -140,8 +162,9 @@ internal class LanInferenceProvider(context: Context, private val agent: Boolean
             setRequestProperty("Authorization", "Bearer $token")
             requestMethod = "POST"
             connectTimeout = 10_000
-            readTimeout = 120_000
+            readTimeout = if (agent) 350_000 else 120_000
             doOutput = true
+            setFixedLengthStreamingMode(request.toString().toByteArray(Charsets.UTF_8).size)
             setRequestProperty("Content-Type", "application/json")
             setRequestProperty("Accept", "application/json")
         }
@@ -150,7 +173,7 @@ internal class LanInferenceProvider(context: Context, private val agent: Boolean
         if (status !in 200..299) {
                 throw ProviderException(
                     classifyLanHttpFailure(responseBody),
-                    "LAN provider returned HTTP $status",
+                    "LAN provider returned HTTP $status after ${elapsedMillis(started)} ms",
                 )
             }
 
@@ -176,6 +199,32 @@ internal class LanInferenceProvider(context: Context, private val agent: Boolean
                 failure,
             )
         }
+    }
+
+    suspend fun discoverCapabilities(): String = withContext(Dispatchers.IO) {
+        check(agent)
+        val snapshot = preferences.all
+        val config = currentConfig(snapshot)
+        require(config.isValid && isSecureLanUrl(config.normalizedBaseUrl))
+        val token = LanTokenCipher.decrypt(snapshot[KEY_TOKEN] as? String ?: error("Token required"))
+        val pin = snapshot[KEY_PIN] as? String ?: ""
+        val connection = (URL(modelsUrl(config.normalizedBaseUrl)).openConnection() as javax.net.ssl.HttpsURLConnection).apply {
+            if (pin.isNotBlank()) sslSocketFactory = pinnedLanSocketFactory(pin)
+            instanceFollowRedirects = false
+            setRequestProperty("Authorization", "Bearer $token")
+            connectTimeout = 5000
+            readTimeout = 5000
+        }
+        val response = readLanResponse(connection)
+        check(response.status in 200..299) { "Capability discovery failed" }
+        val models = JSONObject(response.body).getJSONArray("data")
+        for (i in 0 until models.length()) {
+            val model = models.getJSONObject(i)
+            if (model.optString("id") == "localchat-agent") return@withContext JSONObject()
+                .put("capabilities", model.getJSONArray("capabilities"))
+                .put("max_enabled_capabilities", model.getInt("max_enabled_capabilities")).toString()
+        }
+        error("Shared agent model unavailable")
     }
 
     private suspend fun resolveModel(config: LanProviderConfig, token: String, pin: String): String {
@@ -213,7 +262,7 @@ internal class LanInferenceProvider(context: Context, private val agent: Boolean
         // gives generation and profile calls one matching endpoint/model snapshot.
         return LanProviderConfig(
             baseUrl = snapshot[KEY_BASE_URL] as? String ?: "",
-            model = snapshot[KEY_MODEL] as? String ?: "",
+            model = if (agent) "localchat-agent" else snapshot[KEY_MODEL] as? String ?: "",
         )
     }
 

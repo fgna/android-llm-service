@@ -228,7 +228,7 @@ class SettingsTabsTest {
         assertEquals(discovered, state.discovery.value)
         assertEquals("https://broken.example/v1", state.url.value)
         assertEquals("draft-token", state.token.value)
-        assertEquals("Configuration failed", session.status.value)
+        assertEquals("Configuration failed: Configuration could not be saved.", session.status.value)
         assertEquals("https://remote.example/v1", store.baseUrl)
         assertEquals("remote-model", store.model)
     }

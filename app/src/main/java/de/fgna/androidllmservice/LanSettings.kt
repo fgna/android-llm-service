@@ -34,14 +34,14 @@ internal class LanEndpointSession(
     val busy = mutableStateOf(false)
 
     fun save() {
-        val result = runCatching { provider.configure(state.url.value, state.model.value, state.token.value, state.fingerprint.value) }
+        val result = runCatching { provider.configure(state.url.value.trim(), state.model.value.trim(), state.token.value.trim(), state.fingerprint.value.trim()) }
         if (result.isSuccess) {
             state.token.value = ""
             tokenSaved.value = provider.hasSavedToken()
             state.discovery.value = initialCapabilityDiscovery(provider.profile().ready)
         }
         ready.value = provider.profile().ready
-        status.value = if (result.isSuccess) tr("Gespeichert", "Saved") else tr("Konfiguration fehlgeschlagen", "Configuration failed")
+        status.value = if (result.isSuccess) tr("Gespeichert", "Saved") else tr("Konfiguration fehlgeschlagen", "Configuration failed") + ": " + configurationDiagnostic(result.exceptionOrNull()!!)
     }
 
     suspend fun runConnectionTest() {
@@ -155,6 +155,22 @@ internal fun lanDiagnostic(failure: Throwable): String {
             val httpStatus = Regex("HTTP ([0-9]{3})\\b").find(failure.message.orEmpty())?.groupValues?.get(1)
             if (httpStatus != null) "HTTP $httpStatus" else failure.errorCode
         }
+        else -> failure.javaClass.simpleName
+    }
+}
+
+internal fun configurationDiagnostic(failure: Throwable): String {
+    val allowed = setOf(
+        "HTTPS endpoint and model required.",
+        "Re-enter token when changing endpoint or certificate.",
+        "Token required.",
+        "Valid bearer token required.",
+        "Configuration could not be saved."
+    )
+    return when {
+        failure.message in allowed -> failure.message.orEmpty()
+        failure is IllegalArgumentException -> "Invalid configuration input (check certificate fingerprint)"
+        failure is java.security.GeneralSecurityException -> "Android Keystore encryption failed"
         else -> failure.javaClass.simpleName
     }
 }
