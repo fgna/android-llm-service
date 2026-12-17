@@ -9,6 +9,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 MAX_BODY = 262144
+# Linux MAX_ARG_STRLEN: one argv string may hold at most 32 pages (128 KiB) incl. NUL.
+MAX_PROMPT_ARG_BYTES = 131071
 
 def validate(data, model):
     if not isinstance(data, dict) or set(data) - {"model", "messages", "stream"}:
@@ -24,6 +26,8 @@ def validate(data, model):
     prompt = msg["content"]
     if not isinstance(prompt, str) or not prompt.strip() or "\x00" in prompt:
         raise ValueError("Invalid prompt")
+    if len(prompt.encode("utf-8")) > MAX_PROMPT_ARG_BYTES:
+        raise ValueError("Prompt exceeds the OpenCode argument limit")
     return prompt
 
 def parse_output(output):

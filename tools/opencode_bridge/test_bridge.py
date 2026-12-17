@@ -2,7 +2,7 @@ import json
 import subprocess
 import unittest
 from unittest.mock import Mock
-from bridge import validate, parse_output, generate, authorized, handler
+from bridge import MAX_BODY, MAX_PROMPT_ARG_BYTES, validate, parse_output, generate, authorized, handler
 from http.server import ThreadingHTTPServer
 from urllib.request import urlopen, Request
 from urllib.error import HTTPError
@@ -42,6 +42,16 @@ class BridgeTest(unittest.TestCase):
         for data in ({}, {"model":"external/model"}, {"model":MODEL,"stream":True}, {"model":MODEL,"tools":[]}):
             with self.assertRaises(ValueError):
                 validate(data, MODEL)
+    def test_prompt_argument_limit(self):
+        def request(prompt):
+            return {"model":MODEL,"messages":[{"role":"user","content":prompt}]}
+        self.assertEqual(len(validate(request("a" * MAX_PROMPT_ARG_BYTES), MODEL)), MAX_PROMPT_ARG_BYTES)
+        oversized = request("a" * 140000)
+        self.assertLessEqual(len(json.dumps(oversized).encode()), MAX_BODY)
+        with self.assertRaises(ValueError):
+            validate(oversized, MODEL)
+        with self.assertRaises(ValueError):
+            validate(request("\u00e4" * (MAX_PROMPT_ARG_BYTES // 2 + 1)), MODEL)
     def test_output(self):
         self.assertEqual(parse_output(event("hello")+ "\n"+event(" world")), "hello world")
         for output in ("", '{"type":"error"}', '{"type":"tool_use"}'):
