@@ -68,7 +68,23 @@ internal suspend fun readLanResponse(
     }
 }
 
-internal class LanInferenceProvider(context: Context, private val agent: Boolean = false) : InferenceProvider {
+internal interface LanEndpointProvider {
+    val id: String
+
+    fun savedBaseUrl(): String
+
+    fun savedFingerprint(): String
+
+    fun hasSavedToken(): Boolean
+
+    fun profile(): ProviderProfile
+
+    fun configure(baseUrl: String, model: String, token: String = "", fingerprint: String = "")
+
+    suspend fun generate(prompt: String): GenerationResult
+}
+
+internal class LanInferenceProvider(context: Context, private val agent: Boolean = false) : InferenceProvider, LanEndpointProvider {
     override val id: String = if (agent) "agent" else ProviderIds.LAN
     private val preferences = context.getSharedPreferences(if (agent) "agent-provider" else "lan-provider", Context.MODE_PRIVATE)
 
@@ -83,12 +99,12 @@ internal class LanInferenceProvider(context: Context, private val agent: Boolean
         )
     }
 
-    fun savedBaseUrl(): String = currentConfig().normalizedBaseUrl
-    fun savedFingerprint(): String = preferences.getString(KEY_PIN, "").orEmpty()
-    fun hasSavedToken(): Boolean = preferences.contains(KEY_TOKEN)
+    override fun savedBaseUrl(): String = currentConfig().normalizedBaseUrl
+    override fun savedFingerprint(): String = preferences.getString(KEY_PIN, "").orEmpty()
+    override fun hasSavedToken(): Boolean = preferences.contains(KEY_TOKEN)
 
     @Synchronized
-    fun configure(baseUrl: String, model: String, token: String = "", fingerprint: String = "") {
+    override fun configure(baseUrl: String, model: String, token: String, fingerprint: String) {
         val config = LanProviderConfig(baseUrl, model.ifBlank { AUTO_MODEL })
         require(isSecureLanUrl(config.normalizedBaseUrl) && config.isValid) { "HTTPS endpoint and model required." }
         val pin = if (fingerprint.isBlank()) "" else normalizeCertificateFingerprint(fingerprint)
