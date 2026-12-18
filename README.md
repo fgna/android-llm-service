@@ -142,6 +142,10 @@ Possible later extensions include trusted-LAN model servers, explicit external A
 
 See [Direct LAN inference with llama.cpp and Nginx](docs/LAN_GATEWAY_INSTALLATION.md) for the tested Qwen setup, Android configuration, troubleshooting and remaining security gates (#43). OpenCode is a separate experimental extension (#40).
 
+## Experimental OpenCode server setup
+
+See the [OpenCode bridge installation and security checklist](tools/opencode_bridge/README.md) for the experimental network provider. A dedicated Linux service account, isolated runtime, authenticated TLS and explicit Android client authorization are required before LAN exposure. This setup is still under validation (#40); the on-device baseline requires no server.
+
 ## Maintenance and releases
 
 See [`CONTRIBUTING.md`](CONTRIBUTING.md) for contribution guidance, [`CHANGELOG.md`](CHANGELOG.md) for notable changes, and [`docs/RELEASING.md`](docs/RELEASING.md) for the release process.
