@@ -20,6 +20,7 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class LocalApiServerTest {
     private val prompts = mutableListOf<Pair<String, String>>()
+    private val streamed = mutableListOf<Boolean>()
     private var hang = false
     private var fail = false
     private val cancelled = CountDownLatch(1)
@@ -33,12 +34,13 @@ class LocalApiServerTest {
         server = LocalApiServer(LocalApiConfig(enabled = true, port = freePort(), authToken = TOKEN), object : LocalApiBackend {
             override fun models() = this@LocalApiServerTest.models
             override fun activeModel() = this@LocalApiServerTest.models[1]
-            override suspend fun generate(modelId: String, prompt: String, onToken: (String) -> Unit): GenerationResult {
+            override suspend fun generate(modelId: String, prompt: String, onToken: ((String) -> Unit)?): GenerationResult {
+                streamed += onToken != null
                 prompts += modelId to prompt
                 if (fail) throw IllegalStateException("secret internal path")
-                onToken("Hallo ")
+                onToken?.invoke("Hallo ")
                 if (hang) try { awaitCancellation() } finally { cancelled.countDown() }
-                onToken("Wörld")
+                onToken?.invoke("Wörld")
                 return GenerationResult("Hallo Wörld", 0, 1, false, "on-device", modelId)
             }
         })
@@ -86,6 +88,7 @@ class LocalApiServerTest {
         assertEquals("Hallo Wörld", response.json().getJSONArray("choices").getJSONObject(0)
             .getJSONObject("message").getString("content"))
         assertEquals(listOf("two" to "Grüße"), prompts)
+        assertEquals(listOf(false), streamed) // Lets the runtime fall back to the CPU.
         assertFalse(response.contains("Access-Control-Allow-Origin"))
     }
 

@@ -23,7 +23,8 @@ import kotlinx.coroutines.runBlocking
 internal interface LocalApiBackend {
     fun models(): List<RegisteredModel>
     fun activeModel(): RegisteredModel?
-    suspend fun generate(modelId: String, prompt: String, onToken: (String) -> Unit): GenerationResult
+    /** [onToken] is null when the client waits for the complete answer. */
+    suspend fun generate(modelId: String, prompt: String, onToken: ((String) -> Unit)?): GenerationResult
 }
 
 /** OpenAI-compatible listener over the runtime and request queue that Binder clients share. */
@@ -120,7 +121,7 @@ internal class LocalApiServer(
         val tokens = Channel<String>(Channel.UNLIMITED)
         val generation = scope.async {
             try {
-                backend.generate(model.id, chat.prompt) { if (chat.stream) tokens.trySend(it) }
+                backend.generate(model.id, chat.prompt, if (chat.stream) { token -> tokens.trySend(token) } else null)
             } finally {
                 tokens.close()
             }
