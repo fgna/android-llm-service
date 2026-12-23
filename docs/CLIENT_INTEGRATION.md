@@ -55,7 +55,7 @@ void generateAgentStreaming(String requestId, String profileId, String prompt, S
 
 The streaming variant of `generateWithCapabilities` and `generateWithPublicQuery`. `publicQuery` is required with the `web` capability and must be null without it.
 
-Stable error codes: `INVALID_REQUEST`, `UNKNOWN_PROVIDER`, `UNKNOWN_MODEL`, `PROVIDER_NOT_READY`, `PROVIDER_ACCESS_DENIED`, `NETWORK_FAILURE`, `MODEL_CAPABILITY_MISMATCH`, `GENERATION_FAILURE`, `REQUEST_CANCELLED`, `REQUEST_ALREADY_ACTIVE`.
+Stable error codes: `INVALID_REQUEST`, `UNKNOWN_PROVIDER`, `UNKNOWN_MODEL`, `PROVIDER_NOT_READY`, `PROVIDER_ACCESS_DENIED`, `NETWORK_FAILURE`, `MODEL_CAPABILITY_MISMATCH`, `GENERATION_FAILURE`, `REQUEST_CANCELLED`, `REQUEST_ALREADY_ACTIVE`, `TOO_MANY_REQUESTS` (at most 16 unfinished requests per app).
 
 ## Client manifest
 

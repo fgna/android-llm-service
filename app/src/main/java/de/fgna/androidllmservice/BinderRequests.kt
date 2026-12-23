@@ -3,6 +3,7 @@ package de.fgna.androidllmservice
 import android.os.IBinder
 import android.os.RemoteException
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -57,15 +58,24 @@ internal class BinderRequests(
     private data class Key(val callerUid: Int, val requestId: String)
     private class Active(val job: Job, val callbacks: RequestCallbacks)
 
-    // Not the main thread: the callbacks of older clients block until the client returns.
+    // Not the main thread: image requests read from the client.
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val active = ConcurrentHashMap<Key, Active>()
+    /** Unfinished jobs per app, including cancelled ones that still hold resources. */
+    private val unfinished = ConcurrentHashMap<Int, AtomicInteger>()
 
     fun start(request: Request) {
         val refusal = refusal(request)
         if (refusal != null) {
             request.release()
             request.callbacks.onError(refusal.code, refusal.message)
+            return
+        }
+        val count = unfinished.getOrPut(request.callerUid) { AtomicInteger() }
+        if (count.incrementAndGet() > MAX_PER_APP) {
+            count.decrementAndGet()
+            request.release()
+            request.callbacks.onError(ProviderErrorCodes.TOO_MANY_REQUESTS, "At most $MAX_PER_APP requests per app can run or wait.")
             return
         }
         val provider = provider(request.profileId)
@@ -90,6 +100,7 @@ internal class BinderRequests(
         current = Active(job, request.callbacks)
         if (active.putIfAbsent(key, current) != null) {
             job.cancel()
+            count.decrementAndGet()
             request.release()
             request.callbacks.onError(ProviderErrorCodes.REQUEST_ALREADY_ACTIVE, "Request ID '${request.id}' is already active.")
             return
@@ -99,6 +110,7 @@ internal class BinderRequests(
             if (active.remove(key, current)) job.cancel(CancellationException("Client died."))
         }
         job.invokeOnCompletion {
+            count.decrementAndGet()
             runCatching { request.callbacks.binder.unlinkToDeath(death, 0) }
             request.release()
             if (active.remove(key, current)) reportCancelled(request.callbacks, request.id)
@@ -144,4 +156,8 @@ internal class BinderRequests(
 
     private fun reportCancelled(callbacks: RequestCallbacks, requestId: String) =
         callbacks.onError(ProviderErrorCodes.REQUEST_CANCELLED, "Request '$requestId' was cancelled.")
+
+    companion object {
+        const val MAX_PER_APP = 16
+    }
 }

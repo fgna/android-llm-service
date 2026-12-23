@@ -53,7 +53,7 @@ The last command prints the certificate fingerprint for `AllowedAPKSigningKeys` 
 
 ## Signed release
 
-Publishing a GitHub Release for a `v*` tag starts `.github/workflows/release.yml`. It tests, builds, signs and attaches `AndroidLlmService-<version>.apk`. A release created by another workflow does not start it; run it by hand from the Actions tab with the tag.
+Publishing a GitHub Release for a `v*` tag starts `.github/workflows/release.yml`. It tests, builds, signs and attaches `AndroidLlmService-<version>.apk`. A separate job signs, so build and test code never sees the key. A release created by another workflow does not start it; run it by hand from the Actions tab with the tag.
 
 ## Reproducible builds
 

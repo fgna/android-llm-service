@@ -76,6 +76,10 @@ def handler(model, workspace, timeout, token=None):
             self.end_headers()
             self.wfile.write(body)
         def check_auth(self):
+            # Browsers always name the origin of a POST. No web page may start a run, even without a token.
+            if self.headers.get("Origin") is not None:
+                self.reply(403, {"error": "Web pages are not allowed"})
+                return False
             if authorized(self.headers.get("Authorization"), token):
                 return True
             self.reply(401, {"error": "Unauthorized"})
