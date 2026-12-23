@@ -1,8 +1,12 @@
 import json
+import shutil
+import socket
+import ssl
 import subprocess
+import tempfile
 import unittest
 from unittest.mock import Mock
-from bridge import MAX_BODY, MAX_PROMPT_ARG_BYTES, validate, parse_output, generate, authorized, handler
+from bridge import MAX_BODY, MAX_PROMPT_ARG_BYTES, validate, parse_output, generate, authorized, handler, secure
 from http.server import ThreadingHTTPServer
 from urllib.request import urlopen, Request
 from urllib.error import HTTPError
@@ -36,6 +40,25 @@ class BridgeTest(unittest.TestCase):
             finally:
                 server.shutdown()
                 thread.join()
+    @unittest.skipUnless(shutil.which("openssl"), "openssl required")
+    def test_idle_tls_connection_does_not_block_others(self):
+        with tempfile.TemporaryDirectory() as folder:
+            cert, key = folder + "/c.pem", folder + "/k.pem"
+            subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert, "-days", "1",
+                            "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost"], check=True, capture_output=True)
+            with ThreadingHTTPServer(("127.0.0.1", 0), handler(MODEL, "/tmp", 1)) as server:
+                secure(server, cert, key)
+                thread = Thread(target=server.serve_forever, daemon=True)
+                thread.start()
+                address = ("127.0.0.1", server.server_port)
+                try:
+                    with socket.create_connection(address), socket.create_connection(address, timeout=3) as raw:
+                        with ssl.create_default_context(cafile=cert).wrap_socket(raw, server_hostname="localhost") as client:
+                            client.sendall(b"GET /v1/models HTTP/1.0\r\n\r\n")
+                            self.assertIn(b"200", client.recv(100))
+                finally:
+                    server.shutdown()
+                    thread.join()
     def test_request(self):
         self.assertEqual(validate({"model":MODEL,"stream":False,"messages":[{"role":"user","content":"hello"}]}, MODEL), "hello")
     def test_invalid_requests(self):

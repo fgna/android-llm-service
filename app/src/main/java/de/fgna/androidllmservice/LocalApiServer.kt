@@ -1,11 +1,13 @@
 package de.fgna.androidllmservice
 
 import java.io.IOException
+import java.io.InputStream
 import java.io.OutputStream
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.util.UUID
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.RejectedExecutionException
@@ -17,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
 
@@ -31,6 +34,7 @@ internal interface LocalApiBackend {
 internal class LocalApiServer(
     private val config: LocalApiConfig,
     private val backend: LocalApiBackend,
+    private val requestTimeoutMillis: Int = 10_000,
 ) : AutoCloseable {
     init {
         require(config.enabled && config.isValid) { "Local API is disabled or misconfigured." }
@@ -74,7 +78,6 @@ internal class LocalApiServer(
 
     private fun serve(client: Socket) {
         try {
-            client.soTimeout = READ_TIMEOUT_MILLIS
             val output = client.getOutputStream().buffered()
             try {
                 handle(client, output)
@@ -91,7 +94,7 @@ internal class LocalApiServer(
     }
 
     private fun handle(client: Socket, output: OutputStream) {
-        val input = client.getInputStream().buffered()
+        val input = DeadlineInputStream(client, requestTimeoutMillis).buffered()
         val request = LocalApiProtocol.readHead(input)
         // Checked before the body is read, so unauthenticated callers cost nothing.
         if (!LocalApiAccessPolicy.isAuthorized(config, request.headers["authorization"])) {
@@ -105,7 +108,7 @@ internal class LocalApiServer(
             "/v1/chat/completions" -> {
                 requireMethod(request, "POST")
                 val chat = LocalApiProtocol.parseChat(LocalApiProtocol.readBody(input, request.contentLength))
-                complete(output, chat, LocalApiProtocol.resolveModel(chat.model, backend.models(), backend.activeModel()))
+                complete(client, output, chat, LocalApiProtocol.resolveModel(chat.model, backend.models(), backend.activeModel()))
             }
             else -> throw LocalApiException(404, "not_found", "Not found")
         }
@@ -115,7 +118,7 @@ internal class LocalApiServer(
         if (request.method != method) throw LocalApiException(405, "method_not_allowed", "Use $method")
     }
 
-    private fun complete(output: OutputStream, chat: LocalChatRequest, model: RegisteredModel) {
+    private fun complete(client: Socket, output: OutputStream, chat: LocalChatRequest, model: RegisteredModel) {
         val id = "chatcmpl-" + UUID.randomUUID()
         val created = System.currentTimeMillis() / 1000
         val tokens = Channel<String>(Channel.UNLIMITED)
@@ -125,6 +128,17 @@ internal class LocalApiServer(
             } finally {
                 tokens.close()
             }
+        }
+        // Nothing more is expected from the client, so the end of its stream means that it left.
+        client.soTimeout = 0
+        scope.launch {
+            try {
+                val input = client.getInputStream()
+                do { val next = input.read() } while (next >= 0)
+            } catch (_: IOException) {
+                // Closed after the answer, or the connection broke.
+            }
+            generation.cancel()
         }
         try {
             runBlocking {
@@ -185,10 +199,25 @@ internal class LocalApiServer(
     }
 
     private companion object {
-        const val MAX_CONNECTIONS = 4
-        const val READ_TIMEOUT_MILLIS = 15_000
+        const val MAX_CONNECTIONS = 8
         val REASONS = mapOf(200 to "OK", 400 to "Bad Request", 401 to "Unauthorized", 404 to "Not Found",
             405 to "Method Not Allowed", 413 to "Content Too Large", 431 to "Request Header Fields Too Large",
             500 to "Internal Server Error")
+    }
+}
+
+/** Limits the time for a whole request. A timeout per read would let a client hold a worker for hours. */
+private class DeadlineInputStream(private val socket: Socket, limitMillis: Int) : InputStream() {
+    private val source = socket.getInputStream()
+    private val deadline = System.nanoTime() + limitMillis * 1_000_000L
+
+    override fun read(): Int = limited { source.read() }
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int = limited { source.read(buffer, offset, length) }
+
+    private inline fun limited(read: () -> Int): Int {
+        val remaining = (deadline - System.nanoTime()) / 1_000_000
+        if (remaining <= 0) throw SocketTimeoutException("Request took too long")
+        socket.soTimeout = remaining.toInt()
+        return read()
     }
 }

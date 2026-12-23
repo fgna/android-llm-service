@@ -29,7 +29,7 @@ internal class ModelStore(private val context: Context) {
     fun register(uri: Uri, onProgress: (Float?) -> Unit = {}): RegisteredModel {
         val source = inspectSource(uri)
         directory.mkdirs()
-        directory.listFiles { file -> file.name.endsWith(PART) }?.forEach(File::delete)
+        discardPartialImports()
         source.sizeBytes?.let { required ->
             check(directory.usableSpace > required) {
                 "Not enough free storage: the import needs ${required / 1_000_000} MB."
@@ -65,6 +65,11 @@ internal class ModelStore(private val context: Context) {
         saveNames(names().put(id, source.displayName))
         preferences.edit().putString(KEY_ACTIVE, id).apply()
         return checkNotNull(find(id))
+    }
+
+    /** Removes what an interrupted import left behind. Must not run during an import. */
+    fun discardPartialImports() {
+        directory.listFiles { file -> file.name.endsWith(PART) }?.forEach(File::delete)
     }
 
     fun all(): List<RegisteredModel> {

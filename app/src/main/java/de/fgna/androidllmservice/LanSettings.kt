@@ -80,6 +80,14 @@ internal class LanEndpointSession(
             val result = provider.generate("Reply with OK.")
             status.value = tr("Test erfolgreich", "Test passed") + " (" + result.generationMillis + " ms)"
             state.discovery.value = capabilityDiscoveredByConnectionTest(result.modelName)
+            // The connection itself works; only the list of capabilities can still be missing.
+            state.discovery.value = try {
+                capabilityDiscoveredByConnectionTest(result.modelName, provider.extraCapabilities())
+            } catch (failure: kotlinx.coroutines.CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                CapabilityDiscovery.Failed(lanDiagnostic(failure))
+            }
         } catch (failure: kotlinx.coroutines.CancellationException) {
             throw failure
         } catch (failure: Exception) {

@@ -22,6 +22,11 @@ The project follows semantic versioning where practical.
 - Model import ran on the main thread and could freeze the app; it now runs in the background and survives rotation.
 - The loaded model is released after five idle minutes, and requests of terminated clients are cancelled.
 - A failed GPU run no longer repeats already streamed text through the CPU fallback.
+- A client whose callback fails, or missing storage for an image, no longer crashes the service; image requests end with their client.
+- Prompt, answer and running work on the on-device tab survive screen rotation.
+- Local HTTP API: slow requests without a token can no longer occupy it for long, generation stops when the client leaves, and deeply nested JSON is refused.
+- The connection test shows what the agent service really offers, and the API switch is correct after repeated start failures.
+- Files of an interrupted model import are removed at the next start.
 - The in-app guide and documentation wrongly claimed that models are not copied.
 
 ### Security

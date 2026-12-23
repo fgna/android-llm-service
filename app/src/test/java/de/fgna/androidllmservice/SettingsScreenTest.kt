@@ -26,14 +26,10 @@ class SettingsScreenTest {
         restoration.setContent {
             MaterialTheme {
                 AppScreen(
-                    initialModel = null,
+                    onDevice = OnDeviceViewModel(context.applicationContext as android.app.Application, FakeModels()),
                     networkGrant = NetworkClientGrant(context),
                     lanProvider = remote,
                     agentProvider = agents,
-                    onRegisterModel = { error("Unexpected model import") },
-                    onClearModel = { _, _ -> error("Unexpected model clear") },
-                    onGenerate = { _, _, _ -> error("Unexpected local generation") },
-                    onDiagnose = { _, _ -> error("Unexpected diagnosis") },
                 )
             }
         }
@@ -105,10 +101,13 @@ class SettingsScreenTest {
         agents.fail = false
         click(tr("Verbindung testen", "Test connection"))
         compose.onNodeWithText(tr("Fähigkeiten: text", "Capabilities: text")).performScrollTo().assertIsDisplayed()
+        agents.extra = listOf("github", "web")
+        click(tr("Verbindung testen", "Test connection"))
+        compose.onNodeWithText(tr("Fähigkeiten: text, github, web", "Capabilities: text, github, web")).performScrollTo().assertIsDisplayed()
         edit(tr("Modell-ID", "Model ID"), "new-agent-model")
         click(tr("Speichern", "Save"))
         compose.onNodeWithText(untested).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText(tr("Fähigkeiten: text", "Capabilities: text")).assertDoesNotExist()
+        compose.onNodeWithText(tr("Fähigkeiten: text", "Capabilities: text"), substring = true).assertDoesNotExist()
     }
 
     @Test
@@ -130,6 +129,8 @@ class SettingsScreenTest {
         private var url = "https://${id}.example/v1"
         private var fingerprint = ""
         var fail = false
+        var extra = emptyList<String>()
+        override suspend fun extraCapabilities() = extra
 
         override fun savedBaseUrl() = url
         override fun savedFingerprint() = fingerprint

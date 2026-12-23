@@ -52,11 +52,10 @@ class StoreScreenshots {
             LlmServiceTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     AppScreen(
-                        initialModel = models.first(), initialModels = models,
+                        onDevice = OnDeviceViewModel(context as android.app.Application, FakeModels(models)),
                         networkGrant = NetworkClientGrant(context),
                         lanProvider = LanInferenceProvider(context),
                         agentProvider = LanInferenceProvider(context, agent = true),
-                        onRegisterModel = {}, onClearModel = { _, _ -> }, onGenerate = { _, _, _ -> }, onDiagnose = { _, _ -> },
                     )
                 }
             }

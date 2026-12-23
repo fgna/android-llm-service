@@ -17,7 +17,8 @@ import kotlinx.coroutines.flow.StateFlow
 internal sealed interface LocalApiStatus {
     data object Stopped : LocalApiStatus
     data class Running(val config: LocalApiConfig) : LocalApiStatus
-    data class Failed(val reason: String) : LocalApiStatus
+    /** Not a data class: a second identical failure must still reach the screen. */
+    class Failed(val reason: String) : LocalApiStatus
 }
 
 /** Foreground host for the opt-in HTTP API, so the owner always sees when it is listening. */

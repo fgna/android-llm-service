@@ -110,6 +110,9 @@ internal interface LanEndpointProvider {
     fun configure(baseUrl: String, model: String, token: String = "", fingerprint: String = "", confirmCertificateChange: Boolean = false)
 
     suspend fun generate(prompt: String): GenerationResult
+
+    /** What the server can do beyond answering text. */
+    suspend fun extraCapabilities(): List<String> = emptyList()
 }
 
 internal class LanInferenceProvider(
@@ -246,6 +249,12 @@ internal class LanInferenceProvider(
                 failure,
             )
         }
+    }
+
+    override suspend fun extraCapabilities(): List<String> {
+        if (!agent) return emptyList()
+        val ids = JSONObject(discoverCapabilities()).getJSONArray("capabilities")
+        return (0 until ids.length()).map(ids::getString)
     }
 
     suspend fun discoverCapabilities(): String = withContext(Dispatchers.IO) {

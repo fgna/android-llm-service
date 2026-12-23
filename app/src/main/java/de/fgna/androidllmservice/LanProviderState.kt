@@ -13,8 +13,8 @@ internal sealed class CapabilityDiscovery {
 internal fun initialCapabilityDiscovery(ready: Boolean): CapabilityDiscovery =
     if (ready) CapabilityDiscovery.Untested else CapabilityDiscovery.NotConfigured
 
-internal fun capabilityDiscoveredByConnectionTest(modelName: String): CapabilityDiscovery =
-    CapabilityDiscovery.Discovered(listOf("text"), modelName)
+internal fun capabilityDiscoveredByConnectionTest(modelName: String, extra: List<String> = emptyList()): CapabilityDiscovery =
+    CapabilityDiscovery.Discovered(listOf("text") + extra, modelName)
 
 /** Fingerprints are lowercase hex; empty means the system trust store decides. */
 internal data class CertificateChange(val previous: String, val next: String)
