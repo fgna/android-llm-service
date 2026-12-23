@@ -13,7 +13,12 @@ import java.io.File
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -23,11 +28,21 @@ internal class LiteRtRuntime(private val context: Context) : AutoCloseable {
     private data class LoadedModel(val uri: Uri, val engine: Engine, val backend: String)
     private val mutex = Mutex()
     private var loaded: LoadedModel? = null
+    private val idleScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile private var idleUnload: Job? = null
 
-    suspend fun generate(model: RegisteredModel, prompt: String): GenerationResult =
-        generateInternal(model) { current ->
-            runConversation(current, Contents.of(Content.Text(prompt)))
+    /** Without [onToken] nothing reaches the client early, so a failed GPU run can always restart on the CPU. */
+    suspend fun generate(model: RegisteredModel, prompt: String, onToken: ((String) -> Unit)? = null): GenerationResult {
+        val emitted = java.util.concurrent.atomic.AtomicBoolean(false)
+        return generateInternal(model, canRetry = { !emitted.get() }) { current ->
+            runConversation(current, Contents.of(Content.Text(prompt))) { delta ->
+                if (onToken != null) {
+                    emitted.set(true)
+                    onToken(delta)
+                }
+            }
         }
+    }
 
     suspend fun generateWithImage(
         model: RegisteredModel,
@@ -45,9 +60,11 @@ internal class LiteRtRuntime(private val context: Context) : AutoCloseable {
 
     private suspend fun generateInternal(
         model: RegisteredModel,
+        canRetry: () -> Boolean = { true },
         block: suspend (LoadedModel) -> String,
     ): GenerationResult = withContext(Dispatchers.IO) {
-        mutex.withLock {
+        idleUnload?.cancel()
+        try { mutex.withLock {
             val loadStarted = System.nanoTime()
             val coldStart = loaded?.uri != model.uri
             if (coldStart) loadPreferredBackend(model)
@@ -57,7 +74,7 @@ internal class LiteRtRuntime(private val context: Context) : AutoCloseable {
             val response = try {
                 block(current)
             } catch (gpuFailure: Throwable) {
-                if (!shouldFallbackToCpu(gpuFailure) || current.backend != "GPU") throw gpuFailure
+                if (!shouldFallbackToCpu(gpuFailure) || current.backend != "GPU" || !canRetry()) throw gpuFailure
                 closeLoaded()
                 current = loadBackend(model, Backend.CPU(), "CPU")
                 loaded = current
@@ -71,10 +88,25 @@ internal class LiteRtRuntime(private val context: Context) : AutoCloseable {
                 providerId = "on-device",
                 modelName = model.displayName,
             )
+        } } finally {
+            scheduleIdleUnload()
         }
     }
 
-    private suspend fun runConversation(model: LoadedModel, contents: Contents): String {
+    /** A loaded model holds gigabytes of RAM; release it once no client has used it for a while. */
+    private fun scheduleIdleUnload() {
+        idleUnload?.cancel()
+        idleUnload = idleScope.launch {
+            delay(IDLE_UNLOAD_MILLIS)
+            mutex.withLock { closeLoaded() }
+        }
+    }
+
+    private suspend fun runConversation(
+        model: LoadedModel,
+        contents: Contents,
+        onToken: (String) -> Unit = {},
+    ): String {
         val conversation = model.engine.createConversation()
         try {
             return suspendCancellableCoroutine { continuation ->
@@ -82,7 +114,11 @@ internal class LiteRtRuntime(private val context: Context) : AutoCloseable {
                 conversation.sendMessageAsync(
                     contents,
                     object : MessageCallback {
-                        override fun onMessage(message: Message) { output.append(message.toString()) }
+                        override fun onMessage(message: Message) {
+                            val delta = message.toString()
+                            output.append(delta)
+                            if (continuation.isActive && delta.isNotEmpty()) onToken(delta)
+                        }
                         override fun onDone() { if (continuation.isActive) continuation.resume(output.toString()) }
                         override fun onError(throwable: Throwable) {
                             if (continuation.isActive) continuation.resumeWithException(throwable)
@@ -137,6 +173,8 @@ internal class LiteRtRuntime(private val context: Context) : AutoCloseable {
     }
 
     override fun close() { closeLoaded() }
+
+    private companion object { const val IDLE_UNLOAD_MILLIS = 5 * 60_000L }
 }
 
 internal fun shouldFallbackToCpu(failure: Throwable): Boolean = failure !is CancellationException

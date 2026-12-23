@@ -3,6 +3,7 @@ package de.fgna.androidllmservice;
 import android.os.ParcelFileDescriptor;
 import de.fgna.androidllmservice.ILlmCallback;
 import de.fgna.androidllmservice.ILlmResultCallback;
+import de.fgna.androidllmservice.ILlmStreamCallback;
 
 interface ILlmService {
     boolean isModelReady();
@@ -25,4 +26,11 @@ interface ILlmService {
     String getAgentCapabilitiesJson();
     void generateWithCapabilities(String requestId, String profileId, String prompt, String capabilitiesJson, ILlmResultCallback callback);
     void generateWithPublicQuery(String requestId, String profileId, String prompt, String capabilitiesJson, String publicQuery, ILlmResultCallback callback);
+
+    // API version 2. Older services answer 0 here, so clients can detect support before
+    // calling anything below. Append only; never reorder.
+    int getApiVersion();
+    String getModelsJson();
+    // modelId is optional (null or empty = active model) and only valid for the on-device profile.
+    void generateStreaming(String requestId, String profileId, String modelId, String prompt, ILlmStreamCallback callback);
 }

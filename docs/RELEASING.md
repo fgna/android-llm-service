@@ -27,6 +27,12 @@ Use semantic versioning where practical:
 
 The first public stable release should be tagged `v1.0.0` once the public repository state is confirmed.
 
+Raise `versionCode` and `versionName` in `app/build.gradle.kts`, move the changelog section to the new version and add `fastlane/metadata/android/<locale>/changelogs/<versionCode>.txt`.
+
+## F-Droid
+
+See [`FDROID.md`](FDROID.md) for the build recipe and the submission steps.
+
 ## Tag and release
 
 Create an annotated tag from the release commit and push it:

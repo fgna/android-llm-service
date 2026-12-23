@@ -16,10 +16,10 @@ class LocalApiAccessPolicyTest {
     }
 
     @Test
-    fun enabledLoopbackApiDoesNotRequireLanCredential() {
-        assertTrue(
+    fun loopbackApiRequiresTheTokenToo() {
+        assertFalse(
             LocalApiAccessPolicy.isAuthorized(
-                LocalApiConfig(enabled = true),
+                LocalApiConfig(enabled = true, authToken = "expected-secret"),
                 authorizationHeader = null,
             ),
         )

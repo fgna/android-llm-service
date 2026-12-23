@@ -40,6 +40,7 @@ internal object ProviderErrorCodes {
     const val PROVIDER_NOT_READY = "PROVIDER_NOT_READY"
     const val NETWORK_FAILURE = "NETWORK_FAILURE"
     const val MODEL_CAPABILITY_MISMATCH = "MODEL_CAPABILITY_MISMATCH"
+    const val UNKNOWN_MODEL = "UNKNOWN_MODEL"
     const val GENERATION_FAILURE = "GENERATION_FAILURE"
     const val REQUEST_CANCELLED = "REQUEST_CANCELLED"
     const val REQUEST_ALREADY_ACTIVE = "REQUEST_ALREADY_ACTIVE"
@@ -71,6 +72,10 @@ internal interface InferenceProvider {
     fun profile(): ProviderProfile
 
     suspend fun generate(prompt: String): GenerationResult
+
+    /** Emits text deltas as they arrive. Providers without streaming emit the full text once. */
+    suspend fun generateStreaming(prompt: String, onToken: (String) -> Unit): GenerationResult =
+        generate(prompt).also { onToken(it.text) }
 
     suspend fun generateWithImage(prompt: String, imagePath: String): GenerationResult =
         throw ProviderException(

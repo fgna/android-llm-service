@@ -30,8 +30,8 @@ class SettingsScreenTest {
                     networkGrant = NetworkClientGrant(context),
                     lanProvider = remote,
                     agentProvider = agents,
-                    onRegisterModel = { _, _ -> error("Unexpected model import") },
-                    onClearModel = { error("Unexpected model clear") },
+                    onRegisterModel = { error("Unexpected model import") },
+                    onClearModel = { _, _ -> error("Unexpected model clear") },
                     onGenerate = { _, _, _ -> error("Unexpected local generation") },
                     onDiagnose = { _, _ -> error("Unexpected diagnosis") },
                 )
@@ -56,8 +56,9 @@ class SettingsScreenTest {
         tab("Remote")
         edit("HTTPS URL", "https://remote-draft.example/v1")
         edit(tr("Modell-ID", "Model ID"), "remote-draft")
-        edit("Bearer token", "synthetic-remote-draft")
+        edit("Bearer token · ********", "synthetic-remote-draft")
         edit("SHA-256 certificate fingerprint", "remote-fingerprint")
+        compose.onNodeWithText(tr("Verbindung testen", "Test connection")).performScrollTo().assertIsNotEnabled()
 
         tab("Agents")
         modelField().assertTextContains("agent-model")
@@ -110,6 +111,21 @@ class SettingsScreenTest {
         compose.onNodeWithText(tr("Fähigkeiten: text", "Capabilities: text")).assertDoesNotExist()
     }
 
+    @Test
+    fun changedCertificateKeepsSavedTokenOnlyAfterConfirmation() {
+        render(StateRestorationTester(compose))
+        val fingerprint = "ab".repeat(32)
+        tab("Remote")
+        edit("SHA-256 certificate fingerprint", fingerprint)
+        click(tr("Speichern", "Save"))
+        compose.onNodeWithText(tr("Abbrechen", "Cancel")).performClick()
+        org.junit.Assert.assertEquals("", remote.savedFingerprint())
+        click(tr("Speichern", "Save"))
+        compose.onNodeWithText(tr("Bestätigen", "Confirm")).performClick()
+        org.junit.Assert.assertEquals(fingerprint, remote.savedFingerprint())
+        compose.onNodeWithText(tr("Verbindung testen", "Test connection")).performScrollTo().assertIsEnabled()
+    }
+
     private class Endpoint(override val id: String, private var model: String) : LanEndpointProvider {
         private var url = "https://${id}.example/v1"
         private var fingerprint = ""
@@ -120,7 +136,8 @@ class SettingsScreenTest {
         override fun hasSavedToken() = true
         override fun profile() = ProviderProfile(id = id, label = id, modelName = model,
             ready = true, supportsImage = false)
-        override fun configure(baseUrl: String, model: String, token: String, fingerprint: String) {
+        override fun configure(baseUrl: String, model: String, token: String, fingerprint: String, confirmCertificateChange: Boolean) {
+            check(this.fingerprint == fingerprint || token.isNotEmpty() || confirmCertificateChange)
             url = baseUrl
             this.model = model
             this.fingerprint = fingerprint

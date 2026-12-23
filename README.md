@@ -4,18 +4,19 @@ A small Android service that provides one shared on-device LLM runtime to multip
 
 Android LLM Service keeps local inference behind one stable Android-facing boundary. Client apps can submit text or image-assisted prompts without embedding their own LiteRT-LM runtime or maintaining another multi-gigabyte model copy.
 
-The current baseline is intentionally focused: one registered `.litertlm` model, local inference on the phone, a Binder/AIDL API, diagnostics, permission-based client access, and a small management UI. The optional LAN text provider uses authenticated HTTPS; external API providers are not required for the on-device baseline.
+The baseline is intentionally focused: imported `.litertlm` models, local inference on the phone, a Binder/AIDL API, diagnostics, permission-based client access, and a small management UI. The optional LAN text provider uses authenticated HTTPS; external API providers are not required for the on-device baseline.
 
 ## Screenshot
 
-![Android LLM Service management UI](docs/screenshots/android-llm-service-en.png)
+![Android LLM Service management UI](fastlane/metadata/android/en-US/images/phoneScreenshots/1.png)
 
 ## What it does
 
-- Registers an existing `.litertlm` model through Android's Storage Access Framework.
-- Keeps persistent access to that model without copying it into app-private storage.
+- Imports one or more `.litertlm` models through Android's Storage Access Framework into a single service-owned copy. The import needs free space for the full model; the original file can be deleted afterwards.
 - Runs local inference through LiteRT-LM, preferring GPU and falling back to CPU when needed.
-- Exposes text generation over Binder/AIDL.
+- Exposes text generation over Binder/AIDL, optionally streamed, and lets clients list and select imported models.
+- Optionally offers an OpenAI-compatible [local HTTP API](docs/LOCAL_HTTP_API.md) (off by default, always token-protected).
+- Unloads the model after five idle minutes to free memory.
 - Exposes image-assisted generation over Binder/AIDL using a `ParcelFileDescriptor`.
 - Lets multiple independently signed client apps share the same service-owned runtime and model registration.
 - Uses an explicit Android permission as the client opt-in and access boundary.
@@ -41,18 +42,18 @@ Typical clients include apps such as Personal Library or TaskOS. They keep their
 
 - Android 8.0 / API 26 or newer
 - JDK 17 for local builds
-- Android SDK with compile SDK 36 available
+- Android SDK Platform 37.1
 - A compatible `.litertlm` model already present on the Android device
 
 Current LiteRT-LM dependency:
 
 ```text
-com.google.ai.edge.litertlm:litertlm-android:0.16.1
+com.google.ai.edge.litertlm:litertlm-android:0.20.0
 ```
 
 ## Build
 
-The repository includes a self-bootstrapping `gradlew` launcher, so a system-wide Gradle installation is not required.
+The repository includes the Gradle wrapper, pinned by checksum, so a system-wide Gradle installation is not required.
 
 ```bash
 chmod +x gradlew
@@ -75,12 +76,12 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ## First run
 
 1. Open **Android LLM Service**.
-2. Select a `.litertlm` model that is already stored on the phone.
+2. Import a `.litertlm` model that is already stored on the phone.
 3. Run diagnostics if you want to verify model access and runtime initialization.
 4. Send a prompt from the built-in test UI.
 5. Client apps that declare the Binder permission can use the service directly; no manual approval step is required.
 
-The service intentionally does not duplicate the model into its private storage.
+Clients never need their own model copy.
 
 ## Client integration
 
@@ -101,8 +102,9 @@ app/src/main/aidl/de/fgna/androidllmservice/
 The current interface supports:
 
 - checking whether a model is ready
-- reading the active model name
-- text generation
+- reading the active model name and listing all imported models
+- text generation, complete or streamed
+- cancelling a request
 - image-assisted generation
 
 See [`docs/CLIENT_INTEGRATION.md`](docs/CLIENT_INTEGRATION.md) for the binding contract and compatibility rules.
@@ -129,14 +131,14 @@ The Binder endpoint is exported because other apps need to bind to it. Access is
 
 The on-device Binder service is the completed baseline version:
 
-- local model registration: complete
+- local import of several models, one active: complete
 - local text inference: complete
 - image-assisted Binder requests: complete
 - shared Binder/AIDL service: complete
 - permission-based independently signed client access: complete
 - management/test UI: complete
 
-Possible later extensions include trusted-LAN model servers, explicit external API providers and richer capability reporting.
+The network profiles (LAN, Pydantic AI agent) are optional and remain subject to the security notes in their guides.
 
 ## Optional LAN gateway installation
 

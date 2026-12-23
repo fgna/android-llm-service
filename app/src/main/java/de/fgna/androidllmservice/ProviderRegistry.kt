@@ -4,10 +4,18 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal class ProviderRegistry(context: Context, modelStore: ModelStore) {
+internal class ProviderRegistry(context: Context, private val modelStore: ModelStore) {
     private val onDevice = OnDeviceInferenceProvider(context, modelStore)
     private val lan = LanInferenceProvider(context)
     private val agent = LanInferenceProvider(context, agent = true)
+
+    fun modelsJson(): String {
+        val active = modelStore.current()?.id
+        return JSONArray(modelStore.all().map { model ->
+            JSONObject().put("id", model.id).put("name", model.displayName)
+                .put("sizeBytes", model.sizeBytes).put("active", model.id == active)
+        }).toString()
+    }
 
     fun provider(id: String): InferenceProvider = when (id) {
         onDevice.id -> onDevice

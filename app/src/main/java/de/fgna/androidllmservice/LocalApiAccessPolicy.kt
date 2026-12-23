@@ -6,7 +6,6 @@ import java.security.MessageDigest
 internal object LocalApiAccessPolicy {
     fun isAuthorized(config: LocalApiConfig, authorizationHeader: String?): Boolean {
         if (!config.enabled || !config.isValid) return false
-        if (!config.exposesLan) return true
 
         val presentedToken = bearerToken(authorizationHeader) ?: return false
         return MessageDigest.isEqual(

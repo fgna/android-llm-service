@@ -94,12 +94,12 @@ server {{
     deny all;
     if ($http_authorization != "Bearer {token}") {{ return 401; }}
     location = /v1/models {{
-        limit_except GET {{ deny all; }}
+        if ($request_method != GET) {{ return 405; }}
         proxy_set_header Authorization "Bearer {key}";
         proxy_pass http://192.168.1.142:9090;
     }}
     location = /v1/chat/completions {{
-        limit_except POST {{ deny all; }}
+        if ($request_method != POST) {{ return 405; }}
         proxy_set_header Authorization "Bearer {key}";
         proxy_read_timeout 110s;
         proxy_pass http://192.168.1.142:9090;
@@ -114,8 +114,7 @@ sudo nginx -t && sudo systemctl reload nginx
 ```
 
 This configuration is a functional candidate, not a hardened release. In
-particular, review Nginx access-rule inheritance in limit_except blocks, HTTP
-method restrictions, upstream response headers, backend model restrictions,
+particular, review upstream response headers, backend model restrictions,
 logging and firewall enforcement before production use.
 
 ## 4. Validate gateway
@@ -136,8 +135,7 @@ Never disable TLS verification.
 
 ## 5. Android setup
 
-Install compatible Android LLM Service and LocalChat APKs (PR #42 and
-fgna/localchat#11 while under review). Build each with bash ./gradlew test
+Install compatible Android LLM Service and LocalChat APKs. Build each with bash ./gradlew test
 assembleDebug, then install the debug APK as an update with adb install -r.
 Configure the following in Android LLM Service:
 
@@ -146,8 +144,9 @@ Configure the following in Android LLM Service:
 - Bearer token: the gateway token, not the backend key
 - SHA-256 certificate fingerprint: the verified fingerprint from step 1
 
-Save, then Test connection. If the certificate fingerprint changes, the current
-UI requires re-entering the token; #44 tracks improvements. Grant LocalChat
+Save, then Test connection. If the certificate changes at the same URL,
+enter the new fingerprint, save and confirm it; the saved token is kept. A new
+URL always needs the token again. The example certificate expires after 365 days. Grant LocalChat
 network access explicitly. Open LocalChat settings and select the LAN profile.
 Send synthetic messages and restart the app to verify history and selection.
 A missing fingerprint causes TLS rejection with a self-signed certificate.
@@ -156,9 +155,10 @@ If a service update breaks the binder connection, reopen LocalChat.
 ## 6. Release gates and rollback
 
 Positive gateway and phone generation tests, chat persistence and provider
-selection persistence were observed on the owner's device. Negative tests for
-wrong token, wrong fingerprint, wrong hostname, revoked client access, forbidden
-methods and out-of-subnet traffic remain required. Verify that only intended
+selection persistence were observed on the owner's device. Automated
+tests cover a wrong fingerprint and a wrong hostname (LanCertificateTrustTest).
+Test a wrong token, revoked client access, forbidden methods and out-of-subnet
+traffic on your own installation. Verify that only intended
 clients can reach the backend and that no prompt data is logged or retained
 unexpectedly. Resolve the cleartext upstream hop before sensitive coaching data.
 

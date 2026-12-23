@@ -18,9 +18,17 @@ This is intentionally a lower-friction trust model for a user-controlled local a
 
 ## Data handling
 
-The current baseline performs inference on-device through LiteRT-LM. It does not silently send prompts, images or model data to a remote provider.
+The on-device profile runs inference through LiteRT-LM and never sends prompts, images or model data anywhere. There is no telemetry.
 
-The selected model remains in its original storage location. Android LLM Service persists access through the Storage Access Framework rather than copying the model into app-private storage.
+The LAN and agent profiles send prompt context to the HTTPS server the owner configured. They need an explicit grant for the installed LocalChat signing identity and are never used as an automatic fallback. Bearer tokens are encrypted with the Android Keystore and excluded from backups.
+
+Models are copied into app-private storage that is excluded from backups.
+
+## Local HTTP API
+
+The API is off by default and listens on `127.0.0.1`. Every request needs the generated bearer token, including on loopback: any app with the `INTERNET` permission can reach loopback, so an open port would bypass the Binder permission. Responses carry no CORS headers. Network profiles are not reachable through this API.
+
+LAN exposure is a separate opt-in and uses unencrypted HTTP. Others on the same network can read prompts and the token.
 
 ## Reporting a vulnerability
 

@@ -292,7 +292,7 @@ internal class FakeLanEndpoint(
         supportsImage = false,
     )
 
-    override fun configure(baseUrl: String, model: String, token: String, fingerprint: String) {
+    override fun configure(baseUrl: String, model: String, token: String, fingerprint: String, confirmCertificateChange: Boolean) {
         store.configureCalls += 1
         if (store.failConfigure) throw ProviderException("CONFIGURATION_FAILURE", "Configuration could not be saved.")
         store.baseUrl = baseUrl

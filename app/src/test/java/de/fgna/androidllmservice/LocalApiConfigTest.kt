@@ -15,19 +15,9 @@ class LocalApiConfigTest {
     }
 
     @Test
-    fun enabledLoopbackApiDoesNotRequireLanCredential() {
-        assertTrue(
-            LocalApiConfig(
-                enabled = true,
-                bindAddress = "localhost",
-            ).isValid,
-        )
-        assertTrue(
-            LocalApiConfig(
-                enabled = true,
-                bindAddress = "::1",
-            ).isValid,
-        )
+    fun loopbackRequiresATokenBecauseEveryAppCanReachIt() {
+        assertFalse(LocalApiConfig(enabled = true, bindAddress = "localhost").isValid)
+        assertTrue(LocalApiConfig(enabled = true, bindAddress = "localhost", authToken = "explicit-secret").isValid)
     }
 
     @Test
@@ -49,9 +39,9 @@ class LocalApiConfigTest {
 
     @Test
     fun enabledApiRequiresUsableAddressAndPort() {
-        assertFalse(LocalApiConfig(enabled = true, bindAddress = "").isValid)
-        assertFalse(LocalApiConfig(enabled = true, port = 0).isValid)
-        assertFalse(LocalApiConfig(enabled = true, port = 65_536).isValid)
+        assertFalse(LocalApiConfig(enabled = true, bindAddress = "", authToken = "secret").isValid)
+        assertFalse(LocalApiConfig(enabled = true, port = 0, authToken = "secret").isValid)
+        assertFalse(LocalApiConfig(enabled = true, port = 65_536, authToken = "secret").isValid)
     }
 
     @Test

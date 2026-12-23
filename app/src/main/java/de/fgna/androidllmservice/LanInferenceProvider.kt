@@ -29,6 +29,9 @@ internal fun classifyLanHttpFailure(responseBody: String): String {
     }
 }
 
+internal const val TOKEN_REQUIRED_FOR_ENDPOINT = "Re-enter token when changing the endpoint."
+internal const val CERTIFICATE_CONFIRMATION_REQUIRED = "Confirm the new certificate fingerprint to keep the saved token."
+
 internal data class LanHttpResponse(val status: Int, val body: String)
 
 internal suspend fun readLanResponse(
@@ -79,12 +82,20 @@ internal interface LanEndpointProvider {
 
     fun profile(): ProviderProfile
 
-    fun configure(baseUrl: String, model: String, token: String = "", fingerprint: String = "")
+    /**
+     * An empty [token] keeps the saved one for an unchanged endpoint. If the certificate changed,
+     * that also needs [confirmCertificateChange]; a different endpoint always needs a new token.
+     */
+    fun configure(baseUrl: String, model: String, token: String = "", fingerprint: String = "", confirmCertificateChange: Boolean = false)
 
     suspend fun generate(prompt: String): GenerationResult
 }
 
-internal class LanInferenceProvider(context: Context, private val agent: Boolean = false) : InferenceProvider, LanEndpointProvider {
+internal class LanInferenceProvider(
+    context: Context,
+    private val agent: Boolean = false,
+    private val encrypt: (String) -> String = LanTokenCipher::encrypt,
+) : InferenceProvider, LanEndpointProvider {
     override val id: String = if (agent) "agent" else ProviderIds.LAN
     private val preferences = context.getSharedPreferences(if (agent) "agent-provider" else "lan-provider", Context.MODE_PRIVATE)
 
@@ -104,18 +115,18 @@ internal class LanInferenceProvider(context: Context, private val agent: Boolean
     override fun hasSavedToken(): Boolean = preferences.contains(KEY_TOKEN)
 
     @Synchronized
-    override fun configure(baseUrl: String, model: String, token: String, fingerprint: String) {
+    override fun configure(baseUrl: String, model: String, token: String, fingerprint: String, confirmCertificateChange: Boolean) {
         val config = LanProviderConfig(baseUrl, model.ifBlank { AUTO_MODEL })
         require(isSecureLanUrl(config.normalizedBaseUrl) && config.isValid) { "HTTPS endpoint and model required." }
         val pin = if (fingerprint.isBlank()) "" else normalizeCertificateFingerprint(fingerprint)
         val snapshot = preferences.all
         val encrypted = if (token.isEmpty()) {
-            require(config.normalizedBaseUrl == currentConfig(snapshot).normalizedBaseUrl &&
-                pin == (snapshot[KEY_PIN] as? String ?: "")) { "Re-enter token when changing endpoint or certificate." }
+            require(config.normalizedBaseUrl == currentConfig(snapshot).normalizedBaseUrl) { TOKEN_REQUIRED_FOR_ENDPOINT }
+            require(confirmCertificateChange || pin == (snapshot[KEY_PIN] as? String ?: "")) { CERTIFICATE_CONFIRMATION_REQUIRED }
             snapshot[KEY_TOKEN] as? String ?: throw IllegalArgumentException("Token required.")
         } else {
             require(token.length >= 32 && token.all { it.code in 33..126 } && token.any { it != '*' }) { "Valid bearer token required." }
-            LanTokenCipher.encrypt(token)
+            encrypt(token)
         }
         preferences.edit()
             .putString(KEY_BASE_URL, config.normalizedBaseUrl)
