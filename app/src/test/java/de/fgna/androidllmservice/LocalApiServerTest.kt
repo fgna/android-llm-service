@@ -43,7 +43,7 @@ class LocalApiServerTest {
                 onToken?.invoke("Wörld")
                 return GenerationResult("Hallo Wörld", 0, 1, false, "on-device", modelId)
             }
-        })
+        }, requestTimeoutMillis = 1_000)
         server.start()
     }
 
@@ -152,6 +152,38 @@ class LocalApiServerTest {
             server.close()
             assertTrue(cancelled.await(5, TimeUnit.SECONDS))
         }
+    }
+
+    @Test
+    fun clientLeavingCancelsGenerationWithoutStreaming() {
+        hang = true
+        val body = chat("\"hi\"")
+        connect().use { socket ->
+            socket.getOutputStream().write(("POST /v1/chat/completions HTTP/1.1\r\nAuthorization: Bearer $TOKEN\r\n" +
+                "Content-Length: ${body.length}\r\n\r\n$body").toByteArray())
+            repeat(500) { if (streamed.isEmpty()) Thread.sleep(10) }
+            assertFalse(cancelled.await(200, TimeUnit.MILLISECONDS))
+        }
+        assertTrue(cancelled.await(5, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun slowRequestsCannotOccupyTheServer() {
+        val slow = List(16) { connect() }
+        try {
+            repeat(8) {
+                slow.forEach { socket -> runCatching { socket.getOutputStream().write('A'.code) } }
+                Thread.sleep(300)
+            }
+            assertEquals(200, request("GET", "/v1/models").status())
+        } finally {
+            slow.forEach { it.close() }
+        }
+    }
+
+    @Test
+    fun deeplyNestedJsonIsRefused() {
+        assertEquals(400, request("POST", "/v1/chat/completions", "{\"messages\":" + "[".repeat(200_000)).status())
     }
 
     private companion object { const val TOKEN = "synthetic-test-token" }

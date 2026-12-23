@@ -24,28 +24,28 @@ class Issue50SettingsTabsTest(unittest.TestCase):
         constants = re.findall(r'^\s+[A-Z][A-Z_]*\("([a-z-]+)"\),$', source, flags=re.MULTILINE)
         self.assertEqual(["on-device", "remote", "agents"], constants)
 
-    def test_main_activity_renders_three_top_level_tabs(self):
-        source = read("MainActivity.kt")
+    def test_app_screen_renders_three_top_level_tabs(self):
+        source = read("AppScreen.kt")
         self.assertIn("TabRow(", source)
         self.assertIn("SettingsTabs.all.forEach", source)
         self.assertIn("SettingsTabs.byId(selectedTabId)", source)
 
     def test_tab_selection_survives_recreation(self):
-        source = read("MainActivity.kt")
+        source = read("AppScreen.kt")
         self.assertIn("rememberSaveable", source)
         self.assertIn("SettingsTab.ON_DEVICE.id", source)
 
     def test_remote_tab_uses_direct_lan_provider_settings(self):
-        source = read("MainActivity.kt")
+        source = read("AppScreen.kt")
         self.assertIn("LanSettings(lanProvider, lanState, ::tr)", source)
 
     def test_agents_tab_uses_agent_provider_settings_and_capabilities(self):
-        source = read("MainActivity.kt")
+        source = read("AppScreen.kt")
         self.assertIn("LanSettings(agentProvider, agentState, ::tr)", source)
         self.assertIn("AgentCapabilities(agentState, ::tr)", source)
 
     def test_network_form_drafts_are_retained_across_tab_navigation(self):
-        source = read("MainActivity.kt")
+        source = read("AppScreen.kt")
         self.assertIn("LanProviderState.forProvider(lanProvider)", source)
         self.assertIn("LanProviderState.forProvider(agentProvider)", source)
         lan_settings = read("LanSettings.kt")
@@ -74,7 +74,7 @@ class Issue50SettingsTabsTest(unittest.TestCase):
         self.assertIn("provider: LanEndpointProvider", read("LanSettings.kt"))
         self.assertIn("fun forProvider(provider: LanEndpointProvider)", read("LanProviderState.kt"))
         self.assertIn(": InferenceProvider, LanEndpointProvider", read("LanInferenceProvider.kt"))
-        main = read("MainActivity.kt")
+        main = read("AppScreen.kt")
         self.assertIn("lanProvider: LanEndpointProvider", main)
         self.assertIn("agentProvider: LanEndpointProvider", main)
 
@@ -111,14 +111,15 @@ class Issue50SettingsTabsTest(unittest.TestCase):
             self.assertIn(fragment, tests)
 
     def test_network_access_control_is_preserved_for_both_network_tabs(self):
-        source = read("MainActivity.kt")
+        source = read("AppScreen.kt")
         self.assertGreaterEqual(source.count("NetworkAccessCard(networkGranted"), 2)
         self.assertIn("networkGrant.revoke()", source)
         self.assertIn("networkGrant.grant()", source)
 
     def test_on_device_tab_keeps_model_and_runtime_management(self):
-        source = read("MainActivity.kt")
-        for fragment in ("onRegisterModel", "onClearModel", "onDiagnose", "picker.launch"):
+        self.assertIn("SettingsTab.ON_DEVICE -> OnDeviceTab(onDevice, ::tr)", read("AppScreen.kt"))
+        source = read("OnDeviceTab.kt")
+        for fragment in ("state::startImport", "state.remove(", "state.diagnose(", "state.generate(", "picker.launch"):
             self.assertIn(fragment, source)
 
     def test_remote_and_agents_settings_keep_endpoint_model_auth_tls_and_test(self):

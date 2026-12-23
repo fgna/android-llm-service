@@ -65,6 +65,7 @@ def authorized(header, token):
 def handler(model, workspace, timeout, token=None):
     lock = threading.Lock()
     class Handler(BaseHTTPRequestHandler):
+        timeout = 10  # Also covers the TLS handshake, which happens at the first read.
         def log_message(self, *_):
             pass
         def reply(self, status, payload):
@@ -114,6 +115,13 @@ def handler(model, workspace, timeout, token=None):
                 lock.release()
     return Handler
 
+def secure(server, certificate, key):
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.minimum_version = ssl.TLSVersion.TLSv1_2
+    tls.load_cert_chain(certificate, key)
+    # Otherwise accept() waits for the handshake, and one idle connection blocks everyone.
+    server.socket = tls.wrap_socket(server.socket, server_side=True, do_handshake_on_connect=False)
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", required=True)
@@ -140,10 +148,7 @@ def main():
             parser.error("Invalid token")
     with ThreadingHTTPServer(("127.0.0.1", args.port), handler(args.model, args.workspace.resolve(), args.timeout, token)) as server:
         if args.tls_cert:
-            tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-            tls.minimum_version = ssl.TLSVersion.TLSv1_2
-            tls.load_cert_chain(args.tls_cert, args.tls_key)
-            server.socket = tls.wrap_socket(server.socket, server_side=True)
+            secure(server, args.tls_cert, args.tls_key)
         server.serve_forever()
 
 if __name__ == "__main__":

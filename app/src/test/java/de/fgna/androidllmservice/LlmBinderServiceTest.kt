@@ -1,0 +1,146 @@
+package de.fgna.androidllmservice
+
+import android.app.Application
+import android.os.IBinder
+import android.os.ParcelFileDescriptor
+import androidx.test.core.app.ApplicationProvider
+import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class LlmBinderServiceTest {
+    private val app = ApplicationProvider.getApplicationContext<Application>()
+    private val uncaught = CopyOnWriteArrayList<Throwable>()
+    private val previous = Thread.getDefaultUncaughtExceptionHandler()
+    private val events = LinkedBlockingQueue<String>()
+
+    @Before
+    fun record() = Thread.setDefaultUncaughtExceptionHandler { _, failure -> uncaught += failure }
+
+    @After
+    fun noCrash() {
+        Thread.setDefaultUncaughtExceptionHandler(previous)
+        assertEquals(emptyList<Throwable>(), uncaught)
+    }
+
+    private fun event() = events.poll(10, TimeUnit.SECONDS)
+
+    private fun callback(fail: Boolean = false) = object : ILlmCallback.Stub() {
+        override fun onSuccess(text: String, init: Long, generation: Long, cold: Boolean) { events += "ok $text" }
+        override fun onError(code: String, message: String) {
+            events += code
+            if (fail) throw IllegalStateException("client bug")
+        }
+    }
+
+    private fun service(): ILlmService {
+        File(app.noBackupFilesDir, "models").mkdirs()
+        File(app.noBackupFilesDir, "models/x.litertlm").writeText("not a model")
+        return ILlmService.Stub.asInterface(Robolectric.buildService(LlmBinderService::class.java).create().get().onBind(null))
+    }
+
+    @Test
+    fun clientExceptionDoesNotReachTheService() {
+        service().generate("hi", callback(fail = true))
+        assertEquals("GENERATION_FAILURE", event())
+        Thread.sleep(200)
+    }
+
+    @Test
+    fun imageWithoutStorageIsReported() {
+        val service = service()
+        val image = File(app.filesDir, "image.jpg").apply { writeText("image") }
+        val cache = app.cacheDir
+        cache.deleteRecursively()
+        cache.writeText("not a directory")
+        try {
+            val descriptor = ParcelFileDescriptor.open(image, ParcelFileDescriptor.MODE_READ_ONLY)
+            service.generateWithImage("hi", descriptor, callback())
+            assertEquals("GENERATION_FAILURE", event())
+            repeat(100) { if (descriptor.fileDescriptor.valid()) Thread.sleep(10) }
+            assertFalse(descriptor.fileDescriptor.valid())
+        } finally {
+            cache.delete()
+        }
+    }
+
+    private class Provider : InferenceProvider {
+        val answer = CompletableDeferred<GenerationResult>()
+        override val id = ProviderIds.ON_DEVICE
+        override fun profile() = ProviderProfile(id, id, "m", ready = true)
+        override suspend fun generate(prompt: String) = answer.await()
+    }
+
+    private val provider = Provider()
+    private val requests = BinderRequests({ if (it == provider.id) provider else error("unknown") }, { false })
+    private val released = AtomicInteger()
+
+    private fun start(id: String, uid: Int = 1, profile: String = provider.id) {
+        val callback = callback()
+        requests.start(BinderRequests.Request(uid, id, profile, "hi", RequestCallbacks(
+            { callback.onSuccess(it.text, 0, 0, false) }, callback::onError, callback.asBinder()),
+            release = { released.incrementAndGet() }) { generate(it) })
+    }
+
+    private fun assertReleased(count: Int) {
+        repeat(200) { if (released.get() < count) Thread.sleep(10) }
+        assertEquals(count, released.get())
+        assertNull(events.poll(100, TimeUnit.MILLISECONDS)) // Exactly one terminal callback each.
+    }
+
+    @Test
+    fun everyRequestEndsWithOneCallbackAndIsReleased() {
+        start("a")
+        start("a")
+        assertEquals("REQUEST_ALREADY_ACTIVE", event())
+        assertFalse(requests.cancel(2, "a")) // Another app's request.
+        assertTrue(requests.cancel(1, "a"))
+        assertEquals("REQUEST_CANCELLED", event())
+        start(" ")
+        assertEquals("INVALID_REQUEST", event())
+        start("b", profile = "x")
+        assertEquals("UNKNOWN_PROVIDER", event())
+        start("c")
+        provider.answer.complete(GenerationResult("done", 0, 0, false, provider.id, "m"))
+        assertEquals("ok done", event())
+        assertReleased(5)
+    }
+
+    @Test
+    fun closingEndsRunningAndLaterRequests() {
+        start("a")
+        requests.close()
+        assertEquals("REQUEST_CANCELLED", event())
+        start("b")
+        assertEquals("REQUEST_CANCELLED", event())
+        assertReleased(2)
+    }
+
+    @Test
+    fun deadClientStopsItsRequest() {
+        var death: IBinder.DeathRecipient? = null
+        val binder = object : android.os.Binder() {
+            override fun linkToDeath(recipient: IBinder.DeathRecipient, flags: Int) { death = recipient }
+        }
+        requests.start(BinderRequests.Request(1, "a", provider.id, "hi",
+            RequestCallbacks({ events += "ok" }, { code, _ -> events += code }, binder),
+            release = { released.incrementAndGet() }) { generate(it) })
+        death!!.binderDied()
+        assertReleased(1)
+        assertFalse(requests.cancel(1, "a"))
+    }
+}

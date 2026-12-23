@@ -49,6 +49,14 @@ class ModelStoreTest {
     }
 
     @Test
+    fun interruptedImportIsRemoved() {
+        val existing = store.register(source("a.litertlm"))
+        File(File(existing.localPath).parentFile, "x.part").writeText("half")
+        ModelImports.discardInterrupted(context)
+        assertEquals(listOf(File(existing.localPath).name), File(existing.localPath).parentFile!!.list()!!.toList())
+    }
+
+    @Test
     fun keepsTheSingleModelFromRelease1() {
         val file = File(context.noBackupFilesDir, "models/model.litertlm")
         file.parentFile!!.mkdirs()

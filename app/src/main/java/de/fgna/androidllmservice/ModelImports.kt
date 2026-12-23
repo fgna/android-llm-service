@@ -42,6 +42,11 @@ internal object ModelImports {
         }
     }
 
+    /** Call from the main thread, like [start]. A killed process can leave gigabytes behind. */
+    fun discardInterrupted(context: Context) {
+        if (mutableState.value !is ModelImportState.Running) ModelStore(context.applicationContext).discardPartialImports()
+    }
+
     fun acknowledge() {
         val current = mutableState.value
         if (current !is ModelImportState.Running) mutableState.compareAndSet(current, ModelImportState.Idle)

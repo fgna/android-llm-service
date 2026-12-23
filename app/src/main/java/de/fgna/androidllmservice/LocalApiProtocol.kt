@@ -87,6 +87,8 @@ internal object LocalApiProtocol {
             return LocalChatRequest(json.optString("model", AUTO_MODEL), prompt, json.optBoolean("stream", false))
         } catch (failure: JSONException) {
             throw bad("Invalid JSON request")
+        } catch (_: StackOverflowError) {
+            throw bad("JSON is nested too deeply")
         }
     }
 
