@@ -121,6 +121,37 @@ class LlmBinderServiceTest {
     }
 
     @Test
+    fun oneAppCannotOccupyTheService() {
+        repeat(BinderRequests.MAX_PER_APP) { start("a$it") }
+        start("extra")
+        assertEquals("TOO_MANY_REQUESTS", event())
+        start("other", uid = 2)
+        assertTrue(requests.cancel(1, "a0"))
+        assertEquals("REQUEST_CANCELLED", event())
+        repeat(200) { if (released.get() < 2) Thread.sleep(10) }
+        start("next")
+        provider.answer.complete(GenerationResult("done", 0, 0, false, provider.id, "m"))
+        repeat(BinderRequests.MAX_PER_APP + 1) { assertEquals("ok done", event()) }
+        assertReleased(BinderRequests.MAX_PER_APP + 3)
+    }
+
+    /** A synchronous call would let a client block the service's threads. */
+    @Test
+    fun callbacksDoNotWaitForTheClient() {
+        val calls = mutableListOf<Int>()
+        val remote = object : android.os.Binder() {
+            override fun onTransact(code: Int, data: android.os.Parcel, reply: android.os.Parcel?, flags: Int): Boolean {
+                calls += flags and IBinder.FLAG_ONEWAY
+                return true
+            }
+        }
+        ILlmCallback.Stub.asInterface(remote).run { onSuccess("", 0, 0, false); onError("", "") }
+        ILlmResultCallback.Stub.asInterface(remote).run { onSuccess("", 0, 0, false, "", ""); onError("", "") }
+        ILlmStreamCallback.Stub.asInterface(remote).run { onToken(""); onSuccess("", 0, 0, false, "", ""); onError("", "") }
+        assertEquals(List(7) { IBinder.FLAG_ONEWAY }, calls)
+    }
+
+    @Test
     fun closingEndsRunningAndLaterRequests() {
         start("a")
         requests.close()

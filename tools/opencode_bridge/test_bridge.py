@@ -5,8 +5,9 @@ import ssl
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from bridge import MAX_BODY, MAX_PROMPT_ARG_BYTES, validate, parse_output, generate, authorized, handler, secure
+from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 from urllib.request import urlopen, Request
 from urllib.error import HTTPError
@@ -59,6 +60,22 @@ class BridgeTest(unittest.TestCase):
                 finally:
                     server.shutdown()
                     thread.join()
+    def test_web_pages_are_refused(self):
+        with ThreadingHTTPServer(("127.0.0.1", 0), handler(MODEL, "/tmp", 1)) as server:
+            thread = Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            body = json.dumps({"model": MODEL, "messages": [{"role": "user", "content": "hello"}]})
+            try:
+                with patch("bridge.generate", return_value="ok") as run:
+                    for headers, status in (({"Origin": "https://example.com"}, 403), ({"Origin": "null"}, 403), ({}, 200)):
+                        client = HTTPConnection("127.0.0.1", server.server_port, timeout=3)
+                        client.request("POST", "/v1/chat/completions", body, headers)
+                        self.assertEqual(client.getresponse().status, status)
+                        client.close()
+                    self.assertEqual(run.call_count, 1)
+            finally:
+                server.shutdown()
+                thread.join()
     def test_request(self):
         self.assertEqual(validate({"model":MODEL,"stream":False,"messages":[{"role":"user","content":"hello"}]}, MODEL), "hello")
     def test_invalid_requests(self):

@@ -1,6 +1,7 @@
 package de.fgna.androidllmservice;
 
-interface ILlmResultCallback {
+/** Oneway, so a client cannot hold up the service. Compatible with clients built from the older, synchronous file. */
+oneway interface ILlmResultCallback {
     void onSuccess(
         String text,
         long initializationMillis,

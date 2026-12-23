@@ -27,6 +27,8 @@ The project follows semantic versioning where practical.
 - Local HTTP API: slow requests without a token can no longer occupy it for long, generation stops when the client leaves, and deeply nested JSON is refused.
 - The connection test shows what the agent service really offers, and the API switch is correct after repeated start failures.
 - Files of an interrupted model import are removed at the next start.
+- One app can no longer block the service for others: callbacks do not wait for the client, and each app can have at most 16 unfinished requests (`TOO_MANY_REQUESTS`).
+- The OpenCode bridge refuses requests from web pages, and the release key is no longer available to build and test code.
 - The in-app guide and documentation wrongly claimed that models are not copied.
 
 ### Security

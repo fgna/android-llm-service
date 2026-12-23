@@ -44,6 +44,7 @@ internal object ProviderErrorCodes {
     const val GENERATION_FAILURE = "GENERATION_FAILURE"
     const val REQUEST_CANCELLED = "REQUEST_CANCELLED"
     const val REQUEST_ALREADY_ACTIVE = "REQUEST_ALREADY_ACTIVE"
+    const val TOO_MANY_REQUESTS = "TOO_MANY_REQUESTS"
 }
 
 internal data class ProviderError(val code: String, val message: String)
