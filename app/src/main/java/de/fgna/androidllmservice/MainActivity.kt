@@ -12,12 +12,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -26,13 +28,18 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import de.fgna.androidllmservice.ui.LlmCompactMeta
@@ -41,8 +48,11 @@ import de.fgna.androidllmservice.ui.LlmHairlineSurface
 import de.fgna.androidllmservice.ui.LlmIndicatorState
 import de.fgna.androidllmservice.ui.LlmSectionLabel
 import de.fgna.androidllmservice.ui.LlmServiceTheme
-import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private val modelStore by lazy { ModelStore(this) }
@@ -56,7 +66,11 @@ class MainActivity : ComponentActivity() {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     AppScreen(
                         initialModel = modelStore.current(),
-                        onRegisterModel = ::registerModel,
+                        initialModels = modelStore.all(),
+                        importState = ModelImports.state,
+                        onRegisterModel = { ModelImports.start(this@MainActivity, it) },
+                        onImportHandled = ModelImports::acknowledge,
+                        onActivateModel = ::activateModel,
                         onClearModel = ::clearModel,
                         onGenerate = ::generate,
                         onDiagnose = ::diagnose,
@@ -69,20 +83,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun registerModel(uri: Uri, callback: (Result<RegisteredModel>) -> Unit) {
-        lifecycleScope.launch {
-            callback(runCatching {
-                runtime.unload()
-                modelStore.register(uri)
-            })
-        }
+    private fun activateModel(model: RegisteredModel): List<RegisteredModel> {
+        modelStore.activate(model.id)
+        return modelStore.all()
     }
 
-    private fun clearModel(callback: () -> Unit) {
+    private fun clearModel(model: RegisteredModel, callback: (RegisteredModel?, List<RegisteredModel>) -> Unit) {
         lifecycleScope.launch {
             runtime.unload()
-            modelStore.clear()
-            callback()
+            withContext(Dispatchers.IO) { modelStore.remove(model.id) }
+            callback(modelStore.current(), modelStore.all())
         }
     }
 
@@ -101,15 +111,21 @@ internal fun AppScreen(
     networkGrant: NetworkClientGrant,
     lanProvider: LanEndpointProvider,
     agentProvider: LanEndpointProvider,
-    onRegisterModel: (Uri, (Result<RegisteredModel>) -> Unit) -> Unit,
-    onClearModel: ((() -> Unit) -> Unit),
+    onRegisterModel: (Uri) -> Unit,
+    onClearModel: (RegisteredModel, (RegisteredModel?, List<RegisteredModel>) -> Unit) -> Unit,
     onGenerate: (RegisteredModel, String, (Result<GenerationResult>) -> Unit) -> Unit,
     onDiagnose: (RegisteredModel, (Result<ModelDiagnosticResult>) -> Unit) -> Unit,
+    initialModels: List<RegisteredModel> = listOfNotNull(initialModel),
+    importState: StateFlow<ModelImportState> = MutableStateFlow(ModelImportState.Idle),
+    onImportHandled: () -> Unit = {},
+    onActivateModel: (RegisteredModel) -> List<RegisteredModel> = { initialModels },
 ) {
-    val isGerman = Locale.getDefault().language == "de"
+    val isGerman = LocalConfiguration.current.locales[0].language == "de"
     fun tr(de: String, en: String): String = if (isGerman) de else en
 
     var model by remember { mutableStateOf(initialModel) }
+    var models by remember { mutableStateOf(initialModels) }
+    val import by importState.collectAsState()
     var prompt by remember(isGerman) {
         mutableStateOf(
             tr(
@@ -133,21 +149,34 @@ internal fun AppScreen(
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            busy = true
-            failed = false
-            status = tr("Modell wird importiert …", "Importing model …")
             response = ""
             diagnostic = ""
-            onRegisterModel(uri) { result ->
+            onRegisterModel(uri)
+        }
+    }
+
+    LaunchedEffect(import) {
+        when (val state = import) {
+            ModelImportState.Idle -> Unit
+            is ModelImportState.Running -> {
+                busy = true
+                failed = false
+                val percent = state.progress?.let { " ${(it * 100).toInt()} %" }.orEmpty()
+                status = tr("Modell wird importiert …", "Importing model …") + percent
+            }
+            is ModelImportState.Done -> {
                 busy = false
-                result.onSuccess {
-                    model = it
-                    failed = false
-                    status = tr("Modell importiert", "Model imported")
-                }.onFailure {
-                    failed = true
-                    status = it.message ?: tr("Modell konnte nicht importiert werden.", "Model could not be imported.")
-                }
+                failed = false
+                model = state.model
+                models = models.filterNot { it.id == state.model.id } + state.model
+                status = tr("Modell importiert", "Model imported")
+                onImportHandled()
+            }
+            is ModelImportState.Failed -> {
+                busy = false
+                failed = true
+                status = state.message ?: tr("Modell konnte nicht importiert werden.", "Model could not be imported.")
+                onImportHandled()
             }
         }
     }
@@ -202,7 +231,8 @@ internal fun AppScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
+                .padding(innerPadding)
+                .imePadding(),
         ) {
             TabRow(selectedTabIndex = SettingsTabs.all.indexOf(selectedTab)) {
                 SettingsTabs.all.forEach { tab ->
@@ -252,7 +282,34 @@ internal fun AppScreen(
                                     } else {
                                         Text(current.displayName, style = MaterialTheme.typography.titleMedium)
                                         current.sizeBytes?.let { LlmCompactMeta(tr("Größe", "Size"), formatSize(it)) }
-                                        LlmCompactMeta("URI", current.uri.toString())
+                                        LlmCompactMeta("ID", current.id)
+                                    }
+
+                                    (import as? ModelImportState.Running)?.let { running ->
+                                        val progress = running.progress
+                                        if (progress == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+                                        else LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                                    }
+
+                                    val others = models.filterNot { it.id == current?.id }
+                                    if (others.isNotEmpty()) {
+                                        LlmSectionLabel(tr("Weitere Modelle", "Other models"))
+                                        others.forEach { other ->
+                                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                                Text(other.displayName, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                                                TextButton(
+                                                    enabled = !busy,
+                                                    onClick = {
+                                                        models = onActivateModel(other)
+                                                        model = other
+                                                        response = ""
+                                                        diagnostic = ""
+                                                        failed = false
+                                                        status = tr("Modell aktiviert", "Model activated")
+                                                    },
+                                                ) { Text(tr("Aktivieren", "Activate")) }
+                                            }
+                                        }
                                     }
 
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -261,7 +318,7 @@ internal fun AppScreen(
                                             enabled = !busy,
                                             onClick = { picker.launch(arrayOf("*/*")) },
                                         ) {
-                                            Text(if (current == null) tr("Modell auswählen", "Select model") else tr("Modell wechseln", "Change model"))
+                                            Text(if (current == null) tr("Modell auswählen", "Select model") else tr("Modell hinzufügen", "Add model"))
                                         }
                                         if (current != null) {
                                             OutlinedButton(
@@ -270,8 +327,9 @@ internal fun AppScreen(
                                                     busy = true
                                                     failed = false
                                                     status = tr("Modell wird entfernt …", "Removing model …")
-                                                    onClearModel {
-                                                        model = null
+                                                    onClearModel(current) { next, remaining ->
+                                                        model = next
+                                                        models = remaining
                                                         response = ""
                                                         diagnostic = ""
                                                         status = tr("Zentrale Modellkopie entfernt", "Shared model copy removed")
@@ -392,6 +450,8 @@ internal fun AppScreen(
                                     )
                                 }
                             }
+
+                            LocalApiCard(::tr)
                         }
 
                         SettingsTab.REMOTE -> {
@@ -445,8 +505,8 @@ private fun GuideScreen(tr: (String, String) -> String) {
     GuideSection(
         tr("Erste Schritte", "Getting started"),
         tr(
-            "1. Lade eine kompatible .litertlm-Modelldatei auf dein Smartphone.\n2. Tippe auf Modell auswählen und wähle die Datei. Der Service merkt sich den Dateizugriff und kopiert das Modell nicht.\n3. Prüfe bei Bedarf die Modelldatei.\n4. Gib im Prompt-Feld eine Frage ein und tippe auf Lokal ausführen.",
-            "1. Put a compatible .litertlm model file on your phone.\n2. Tap Select model and choose the file. The service remembers access to it without copying the model.\n3. Optionally check the model file.\n4. Enter a question in the Prompt field and tap Run locally.",
+            "1. Lade eine kompatible .litertlm-Modelldatei auf dein Smartphone.\n2. Tippe auf Modell auswählen und wähle die Datei. Der Service kopiert das Modell in seinen privaten Speicher; dafür muss genug Platz frei sein. Danach kannst du die Originaldatei löschen.\n3. Prüfe bei Bedarf die Modelldatei.\n4. Gib im Prompt-Feld eine Frage ein und tippe auf Lokal ausführen.",
+            "1. Put a compatible .litertlm model file on your phone.\n2. Tap Select model and choose the file. The service copies the model into its private storage, so enough free space is required. You can delete the original file afterwards.\n3. Optionally check the model file.\n4. Enter a question in the Prompt field and tap Run locally.",
         ),
     )
     GuideSection(
@@ -459,15 +519,15 @@ private fun GuideScreen(tr: (String, String) -> String) {
     GuideSection(
         tr("Bei Problemen", "Troubleshooting"),
         tr(
-            "Kein Modell: Wähle zuerst eine .litertlm-Datei.\nDatei nicht lesbar: Tippe auf Modelldatei prüfen und wähle die Datei bei Bedarf erneut.\nGenerierung schlägt fehl: Prüfe, ob das Modell mit LiteRT-LM und deinem Gerät kompatibel ist und genügend Speicher verfügbar ist.\nClient findet den Service nicht: Prüfe Installation, Berechtigung und Modellstatus.",
-            "No model: Select a .litertlm file first.\nFile unreadable: Tap Check model file and reselect the file if needed.\nGeneration fails: Check LiteRT-LM and device compatibility and available memory.\nClient cannot find the service: Check installation, permission and model readiness.",
+            "Kein Modell: Wähle zuerst eine .litertlm-Datei.\nDatei nicht lesbar: Tippe auf Modelldatei prüfen und importiere das Modell bei Bedarf erneut.\nGenerierung schlägt fehl: Prüfe, ob das Modell mit LiteRT-LM und deinem Gerät kompatibel ist und genügend Speicher verfügbar ist.\nClient findet den Service nicht: Prüfe Installation, Berechtigung und Modellstatus.",
+            "No model: Select a .litertlm file first.\nFile unreadable: Tap Check model file and import the model again if needed.\nGeneration fails: Check LiteRT-LM and device compatibility and available memory.\nClient cannot find the service: Check installation, permission and model readiness.",
         ),
     )
     GuideSection(
         tr("Datenschutz", "Privacy"),
         tr(
-            "Die aktuelle Version verarbeitet Prompts lokal auf dem Gerät. Sie sendet Anfragen nicht automatisch an einen Cloud-Anbieter.",
-            "The current version processes prompts locally on the device. It does not automatically send requests to a cloud provider.",
+            "Das Profil Auf Gerät verarbeitet Prompts nur lokal. Remote und Agents senden Prompts an die Server, die du selbst einträgst, und nur für LocalChat, wenn du es erlaubst. Es gibt keinen automatischen Wechsel zu einem Server, keine Telemetrie und keine Werbung.",
+            "The On-device profile processes prompts locally only. Remote and Agents send prompts to the servers you configure yourself, and only for LocalChat once you allow it. There is no automatic fallback to a server, no telemetry and no advertising.",
         ),
     )
 }

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Same mark as before, scaled into the adaptive icon safe zone. -->
+    <group android:pivotX="54" android:pivotY="54" android:scaleX="0.78" android:scaleY="0.78">
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M28,26h52v10h-52zM28,49h52v10h-52zM28,72h36v10h-36z" />
+        <path
+            android:fillColor="#8AB4F8"
+            android:pathData="M74,72h10v10h-10z" />
+    </group>
+</vector>

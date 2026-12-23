@@ -4,11 +4,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,9 +35,37 @@ internal class LanEndpointSession(
     val status = mutableStateOf("")
     val busy = mutableStateOf(false)
 
+    /** Set while a changed certificate waits for the owner's confirmation. Nothing is saved until then. */
+    val pendingCertificate = mutableStateOf<CertificateChange?>(null)
+
+    val unsaved: Boolean get() = state.differsFromSaved(provider)
+
     fun save() {
-        val result = runCatching { provider.configure(state.url.value.trim(), state.model.value.trim(), state.token.value.trim(), state.fingerprint.value.trim()) }
+        val change = state.certificateChange(provider)
+        // An unparsable fingerprint goes straight to configure(), which reports the input error.
+        if (change != null && (change.next.isEmpty() || runCatching { normalizeCertificateFingerprint(change.next) }.isSuccess)) {
+            pendingCertificate.value = change
+        } else {
+            store(confirmCertificateChange = false)
+        }
+    }
+
+    fun confirmCertificate() {
+        val confirmed = pendingCertificate.value ?: return
+        pendingCertificate.value = null
+        store(confirmCertificateChange = confirmed == state.certificateChange(provider))
+    }
+
+    fun dismissCertificate() {
+        pendingCertificate.value = null
+    }
+
+    private fun store(confirmCertificateChange: Boolean) {
+        val result = runCatching { provider.configure(state.url.value.trim(), state.model.value.trim(), state.token.value.trim(), state.fingerprint.value.trim(), confirmCertificateChange) }
         if (result.isSuccess) {
+            state.url.value = provider.savedBaseUrl()
+            state.model.value = provider.profile().modelName
+            state.fingerprint.value = provider.savedFingerprint()
             state.token.value = ""
             tokenSaved.value = provider.hasSavedToken()
             state.discovery.value = initialCapabilityDiscovery(provider.profile().ready)
@@ -107,11 +137,36 @@ internal fun LanSettings(provider: LanEndpointProvider, state: LanProviderState,
         Text(if (session.ready.value) tr("Netzwerkprofil konfiguriert", "Network profile configured") else tr("Nicht konfiguriert", "Not configured"))
         OutlinedTextField(url, { url = it }, modifier = Modifier.fillMaxWidth(), label = { Text("HTTPS URL") }, singleLine = true)
         OutlinedTextField(model, { model = it }, modifier = Modifier.fillMaxWidth(), label = { Text(tr("Modell-ID", "Model ID")) }, singleLine = true)
-        OutlinedTextField(token, { token = it }, modifier = Modifier.fillMaxWidth(), label = { Text(if (session.tokenSaved.value && token.isEmpty()) "Bearer token · ********" else "Bearer token") }, supportingText = { if (session.tokenSaved.value) Text(tr("Gespeichert. Nur zum Ändern eingeben; bei neuer URL oder neuem Zertifikat erneut eingeben.", "Saved. Leave blank to keep; re-enter for a new URL or certificate.")) }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+        OutlinedTextField(token, { token = it }, modifier = Modifier.fillMaxWidth(), label = { Text(if (session.tokenSaved.value && token.isEmpty()) "Bearer token · ********" else "Bearer token") }, supportingText = { if (session.tokenSaved.value) Text(tr("Verschlüsselt gespeichert. Leer lassen zum Behalten; bei neuer URL erneut eingeben.", "Saved encrypted. Leave blank to keep; re-enter for a new URL.")) }, singleLine = true, visualTransformation = PasswordVisualTransformation())
         OutlinedTextField(fingerprint, { fingerprint = it }, modifier = Modifier.fillMaxWidth(), label = { Text("SHA-256 certificate fingerprint") }, supportingText = { Text(tr("Optional für private Zertifikate; aus vertrauenswürdiger Quelle übernehmen.", "Optional for private certificates; copy from a trusted source.")) })
         Button(enabled = !session.busy.value && url.isNotBlank() && model.isNotBlank() && (token.isNotBlank() || session.tokenSaved.value), onClick = { session.save() }) { Text(tr("Speichern", "Save")) }
-        Button(enabled = session.ready.value && !session.busy.value, onClick = { scope.launch { session.runConnectionTest() } }) { Text(tr("Verbindung testen", "Test connection")) }
+        if (session.unsaved && session.ready.value) {
+            Text(
+                tr("Nicht gespeicherte Änderungen. Der Test nutzt nur gespeicherte Einstellungen.", "Unsaved changes. The test only uses saved settings."),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+        Button(enabled = session.ready.value && !session.busy.value && !session.unsaved, onClick = { scope.launch { session.runConnectionTest() } }) { Text(tr("Verbindung testen", "Test connection")) }
         if (session.status.value.isNotBlank()) Text(session.status.value)
+    }
+    session.pendingCertificate.value?.let { change ->
+        fun shown(fingerprint: String) = if (fingerprint.isEmpty()) tr("(keiner, Systemzertifikate)", "(none, system certificates)")
+            else fingerprint.uppercase().chunked(2).joinToString(":")
+        AlertDialog(
+            onDismissRequest = { session.dismissCertificate() },
+            title = { Text(tr("Neues Zertifikat bestätigen", "Confirm new certificate")) },
+            text = {
+                Text(
+                    tr(
+                        "Der gespeicherte Token wird künftig an einen Server mit diesem Zertifikat gesendet. Vergleiche den Fingerabdruck mit einer vertrauenswürdigen Quelle.",
+                        "The saved token will be sent to a server using this certificate. Compare the fingerprint with a trusted source.",
+                    ) + "\n\n" + tr("Neu", "New") + ":\n" + shown(change.next) + "\n\n" + tr("Bisher", "Previous") + ":\n" + shown(change.previous),
+                )
+            },
+            confirmButton = { TextButton(onClick = { session.confirmCertificate() }) { Text(tr("Bestätigen", "Confirm")) } },
+            dismissButton = { TextButton(onClick = { session.dismissCertificate() }) { Text(tr("Abbrechen", "Cancel")) } },
+        )
     }
 }
 
@@ -162,7 +217,8 @@ internal fun lanDiagnostic(failure: Throwable): String {
 internal fun configurationDiagnostic(failure: Throwable): String {
     val allowed = setOf(
         "HTTPS endpoint and model required.",
-        "Re-enter token when changing endpoint or certificate.",
+        TOKEN_REQUIRED_FOR_ENDPOINT,
+        CERTIFICATE_CONFIRMATION_REQUIRED,
         "Token required.",
         "Valid bearer token required.",
         "Configuration could not be saved."

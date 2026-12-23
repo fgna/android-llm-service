@@ -34,3 +34,7 @@ Thumbs.db
 # Logs / temp files
 *.log
 *.tmp
+
+# Python
+__pycache__/
+*.pyc

@@ -23,8 +23,21 @@ private data class RequestKey(val callerUid: Int, val requestId: String)
 private data class RequestCallbacks(
     val onSuccess: (GenerationResult) -> Unit,
     val onError: (String, String) -> Unit,
+    val binder: IBinder? = null,
 )
 private data class ActiveRequest(val job: Job, val callbacks: RequestCallbacks)
+
+internal fun copyBounded(input: java.io.InputStream, output: java.io.OutputStream, limit: Long) {
+    val buffer = ByteArray(64 * 1024)
+    var total = 0L
+    while (true) {
+        val count = input.read(buffer)
+        if (count < 0) return
+        total += count
+        if (total > limit) throw ProviderException("INVALID_REQUEST", "Image exceeds the size limit.")
+        output.write(buffer, 0, count)
+    }
+}
 
 class LlmBinderService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -72,6 +85,7 @@ class LlmBinderService : Service() {
                 callbacks = RequestCallbacks(
                     onSuccess = { result -> safeSuccess(callback, result) },
                     onError = { code, message -> safeError(callback, code, message) },
+                    binder = callback.asBinder(),
                 ),
             )
         }
@@ -91,6 +105,7 @@ class LlmBinderService : Service() {
                 callbacks = RequestCallbacks(
                     onSuccess = { result -> safeMetadataSuccess(callback, result) },
                     onError = { code, message -> safeError(callback, code, message) },
+                    binder = callback.asBinder(),
                 ),
             )
         }
@@ -126,7 +141,29 @@ class LlmBinderService : Service() {
             }
             startRequest(Binder.getCallingUid(), requestId, profileId, prompt,
                 RequestCallbacks({ result -> safeMetadataSuccess(callback, result) },
-                    { code, message -> safeError(callback, code, message) }), selected, publicQuery)
+                    { code, message -> safeError(callback, code, message) }, callback.asBinder()), selected, publicQuery)
+        }
+
+        override fun getApiVersion(): Int = API_VERSION
+
+        override fun getModelsJson(): String = providers.modelsJson()
+
+        override fun generateStreaming(requestId: String?, profileId: String?, modelId: String?,
+            prompt: String?, callback: ILlmStreamCallback?) {
+            if (callback == null) return
+            val callbacks = RequestCallbacks(
+                onSuccess = { result -> ignoreDeadClient { callback.onSuccess(result.text,
+                    result.initializationMillis, result.generationMillis, result.coldStart,
+                    result.providerId, result.modelName) } },
+                onError = { code, message -> ignoreDeadClient { callback.onError(code, message) } },
+                binder = callback.asBinder(),
+            )
+            if (!modelId.isNullOrBlank() && profileId != ProviderIds.ON_DEVICE) {
+                callbacks.onError("INVALID_REQUEST", "A model can only be selected for the on-device profile.")
+                return
+            }
+            startRequest(Binder.getCallingUid(), requestId, profileId, prompt, callbacks,
+                modelId = modelId, onToken = { delta -> ignoreDeadClient { callback.onToken(delta) } })
         }
 
         override fun cancelRequest(requestId: String?): Boolean {
@@ -168,7 +205,7 @@ class LlmBinderService : Service() {
                 val tempImage = File.createTempFile("binder-image-", ".jpg", cacheDir)
                 try {
                     FileInputStream(image.fileDescriptor).use { input ->
-                        tempImage.outputStream().use { output -> input.copyTo(output) }
+                        tempImage.outputStream().use { output -> copyBounded(input, output, MAX_IMAGE_BYTES) }
                     }
                     check(tempImage.length() > 0L) { "Image payload is empty." }
                     val result = provider.generateWithImage(cleanPrompt, tempImage.absolutePath)
@@ -208,6 +245,8 @@ class LlmBinderService : Service() {
         callbacks: RequestCallbacks,
         capabilities: org.json.JSONArray? = null,
         publicQuery: String? = null,
+        modelId: String? = null,
+        onToken: ((String) -> Unit)? = null,
     ) {
         val cleanRequestId = requestId?.trim().orEmpty()
         val requestKey = RequestKey(callerUid, cleanRequestId)
@@ -243,8 +282,14 @@ class LlmBinderService : Service() {
                 if (provider.id != ProviderIds.ON_DEVICE && !canUseNetworkProvider(callerUid)) {
                     throw ProviderException("PROVIDER_ACCESS_DENIED", "Network provider access has been revoked.")
                 }
-                val result = if (capabilities != null && provider is LanInferenceProvider)
-                    provider.generateWithCapabilities(cleanPrompt, capabilities, publicQuery) else provider.generate(cleanPrompt)
+                val result = when {
+                    capabilities != null && provider is LanInferenceProvider ->
+                        provider.generateWithCapabilities(cleanPrompt, capabilities, publicQuery)
+                    onToken != null && provider is OnDeviceInferenceProvider ->
+                        provider.generateStreaming(modelId, cleanPrompt, onToken)
+                    onToken != null -> provider.generateStreaming(cleanPrompt, onToken)
+                    else -> provider.generate(cleanPrompt)
+                }
                 if (requests.remove(requestKey, active)) {
                     callbacks.onSuccess(result)
                 }
@@ -268,7 +313,30 @@ class LlmBinderService : Service() {
             )
             return
         }
+        // A killed client can never read the result; stop computing for it.
+        val binder = callbacks.binder
+        if (binder != null) {
+            val death = IBinder.DeathRecipient {
+                if (requests.remove(requestKey, active)) job.cancel(CancellationException("Client died."))
+            }
+            try {
+                binder.linkToDeath(death, 0)
+                job.invokeOnCompletion { runCatching { binder.unlinkToDeath(death, 0) } }
+            } catch (_: RemoteException) {
+                requests.remove(requestKey, active)
+                job.cancel()
+                return
+            }
+        }
         job.start()
+    }
+
+    private inline fun ignoreDeadClient(call: () -> Unit) {
+        try {
+            call()
+        } catch (_: RemoteException) {
+            // The death recipient cancels the request.
+        }
     }
 
     private fun canUseNetworkProvider(uid: Int): Boolean = networkGrant.allows(uid)
@@ -315,5 +383,10 @@ class LlmBinderService : Service() {
         } catch (_: RemoteException) {
             // Client disconnected before receiving the error.
         }
+    }
+
+    private companion object {
+        const val API_VERSION = 2
+        const val MAX_IMAGE_BYTES = 32L * 1024 * 1024
     }
 }

@@ -19,6 +19,8 @@ Clients currently need matching copies of these AIDL files:
 ```text
 app/src/main/aidl/de/fgna/androidllmservice/ILlmService.aidl
 app/src/main/aidl/de/fgna/androidllmservice/ILlmCallback.aidl
+app/src/main/aidl/de/fgna/androidllmservice/ILlmResultCallback.aidl
+app/src/main/aidl/de/fgna/androidllmservice/ILlmStreamCallback.aidl
 ```
 
 The service currently exposes:
@@ -31,6 +33,21 @@ void generateWithImage(String prompt, in ParcelFileDescriptor image, ILlmCallbac
 ```
 
 `generateWithImage` transfers the image through a file descriptor. Clients should close their local descriptor when ownership/lifecycle permits and should not assume the service keeps access after the request completes.
+
+### Streaming and model selection (API version 2)
+
+```aidl
+int getApiVersion();
+String getModelsJson();
+void generateStreaming(String requestId, String profileId, String modelId, String prompt, ILlmStreamCallback callback);
+boolean cancelRequest(String requestId);
+```
+
+`getApiVersion()` returns 0 on services older than 1.1.0; call the other version 2 methods only for a value of 2 or more. `getModelsJson()` returns `[{"id","name","sizeBytes","active"}]`. An empty `modelId` uses the active model, any other value is valid for the `on-device` profile only. Switching models reloads the runtime, which takes several seconds.
+
+`onToken` delivers text deltas, followed by exactly one `onSuccess` (with the complete text) or `onError`. Network profiles currently deliver the whole answer as one delta. The service cancels requests whose client process dies.
+
+Stable error codes: `INVALID_REQUEST`, `UNKNOWN_PROVIDER`, `UNKNOWN_MODEL`, `PROVIDER_NOT_READY`, `PROVIDER_ACCESS_DENIED`, `NETWORK_FAILURE`, `MODEL_CAPABILITY_MISMATCH`, `GENERATION_FAILURE`, `REQUEST_CANCELLED`, `REQUEST_ALREADY_ACTIVE`.
 
 ## Client manifest
 

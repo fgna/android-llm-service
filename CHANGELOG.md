@@ -4,7 +4,29 @@ All notable changes to Android LLM Service will be documented here.
 
 The project follows semantic versioning where practical.
 
-## Unreleased
+## 1.1.0 (unreleased)
+
+### Added
+
+- Several imported models with one active model; clients can list them and request a specific one (#2).
+- Streaming generation over Binder and API version detection (`getApiVersion`). All existing AIDL methods are unchanged.
+- Optional OpenAI-compatible local HTTP API with streaming, off by default and always token-protected (#3).
+- A changed certificate fingerprint keeps the saved token after explicit confirmation; unsaved settings are marked and cannot be tested by mistake (#44).
+- Import progress, adaptive launcher icon, store metadata and F-Droid build preparation.
+
+### Fixed
+
+- Model import ran on the main thread and could freeze the app; it now runs in the background and survives rotation.
+- The loaded model is released after five idle minutes, and requests of terminated clients are cancelled.
+- A failed GPU run no longer repeats already streamed text through the CPU fallback.
+- The in-app guide and documentation wrongly claimed that models are not copied.
+
+### Security
+
+- Cleartext traffic is disabled and the unused storage permission is gone.
+- Image requests are limited to 32 MiB.
+
+### Changed
 
 - The management UI settings are organized into three top-level tabs: On-device (model and runtime management), Remote (direct LAN model endpoint with model, bearer token, TLS fingerprint and connection test) and Agents (Pydantic AI endpoint, credentials and connection test).
 - Agent endpoint capabilities are discovered by the connection test and shown with explicit undiscovered and failure states; unsaved endpoint drafts are kept per provider while switching tabs and bearer tokens stay in memory only.

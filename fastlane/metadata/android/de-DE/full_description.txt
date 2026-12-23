@@ -1,0 +1,15 @@
+Android LLM Service führt ein Sprachmodell auf dem Smartphone aus und stellt es anderen Apps bereit. Apps brauchen keine eigene Laufzeit und keine eigene Kopie des mehrere Gigabyte großen Modells mehr.
+
+<b>Funktionen</b>
+• .litertlm-Modelle importieren und zwischen ihnen wechseln
+• GPU-Beschleunigung, bei Bedarf Ausführung auf der CPU
+• Text- und Bildeingabe für Client-Apps wie LocalChat
+• Fortlaufende Antworten und Abbruch laufender Anfragen
+• Optionale OpenAI-kompatible HTTP-API auf dem Gerät, geschützt durch einen Token
+• Optionale Verbindung zum eigenen Modellserver über HTTPS
+
+<b>Datenschutz</b>
+Das Profil „Auf Gerät“ funktioniert offline. Kein Konto, keine Telemetrie, keine Werbung. Prompts verlassen das Gerät nur, wenn du einen eigenen Server einrichtest und den Zugriff für LocalChat erlaubst.
+
+<b>Voraussetzungen</b>
+Die App enthält kein Modell. Du brauchst eine kompatible .litertlm-Datei sowie genügend freien Speicherplatz und Arbeitsspeicher. Beachte die Lizenz des verwendeten Modells.

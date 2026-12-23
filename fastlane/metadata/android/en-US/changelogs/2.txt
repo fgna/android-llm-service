@@ -1,0 +1,5 @@
+• Several models with one-tap switching
+• Streaming answers for client apps
+• Optional local HTTP API
+• Simpler certificate changes for your own server
+• Model import no longer freezes the app

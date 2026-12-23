@@ -1,0 +1,15 @@
+Android LLM Service runs a language model on your phone and shares it with other apps. Apps no longer need their own runtime or their own copy of a multi-gigabyte model.
+
+<b>Features</b>
+• Import .litertlm models and switch between them
+• GPU acceleration with CPU fallback
+• Text and image input for client apps such as LocalChat
+• Streaming answers and request cancellation
+• Optional OpenAI-compatible HTTP API on the device, protected by a token
+• Optional connection to your own model server over HTTPS
+
+<b>Privacy</b>
+The on-device profile works offline. No account, no telemetry, no ads. Prompts only leave the device if you configure your own server and allow it for LocalChat.
+
+<b>Requirements</b>
+The app contains no model. You need a compatible .litertlm file and enough free storage and memory. Check the license of the model you use.

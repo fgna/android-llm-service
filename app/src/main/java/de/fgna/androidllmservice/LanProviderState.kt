@@ -16,6 +16,14 @@ internal fun initialCapabilityDiscovery(ready: Boolean): CapabilityDiscovery =
 internal fun capabilityDiscoveredByConnectionTest(modelName: String): CapabilityDiscovery =
     CapabilityDiscovery.Discovered(listOf("text"), modelName)
 
+/** Fingerprints are lowercase hex; empty means the system trust store decides. */
+internal data class CertificateChange(val previous: String, val next: String)
+
+private fun normalizeEndpoint(value: String) = value.trim().trimEnd('/')
+
+private fun comparableFingerprint(value: String): String =
+    runCatching { normalizeCertificateFingerprint(value) }.getOrDefault(value.trim())
+
 internal class LanProviderState(
     val url: MutableState<String>,
     val model: MutableState<String>,
@@ -23,6 +31,21 @@ internal class LanProviderState(
     val token: MutableState<String>,
     val discovery: MutableState<CapabilityDiscovery>,
 ) {
+    /** True while the form differs from what a connection test or a client request would use. */
+    fun differsFromSaved(provider: LanEndpointProvider): Boolean =
+        normalizeEndpoint(url.value) != normalizeEndpoint(provider.savedBaseUrl()) ||
+            model.value.trim() != provider.profile().modelName ||
+            comparableFingerprint(fingerprint.value) != comparableFingerprint(provider.savedFingerprint()) ||
+            token.value.isNotEmpty()
+
+    /** The saved credential would move to a different certificate and needs the owner's consent. */
+    fun certificateChange(provider: LanEndpointProvider): CertificateChange? {
+        val previous = comparableFingerprint(provider.savedFingerprint())
+        val next = comparableFingerprint(fingerprint.value)
+        return if (provider.hasSavedToken() && token.value.isBlank() && previous != next &&
+            normalizeEndpoint(url.value) == normalizeEndpoint(provider.savedBaseUrl())) CertificateChange(previous, next) else null
+    }
+
     companion object {
         fun forProvider(provider: LanEndpointProvider): LanProviderState {
             val profile = provider.profile()

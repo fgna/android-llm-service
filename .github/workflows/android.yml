@@ -4,6 +4,9 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -14,6 +17,10 @@ jobs:
           distribution: temurin
           java-version: '17'
       - name: Unit tests
-        run: sh ./gradlew test
-      - name: Assemble debug APK
-        run: sh ./gradlew assembleDebug
+        run: ./gradlew test
+      - name: Assemble APKs
+        run: ./gradlew assembleDebug assembleRelease lintDebug
+      - name: Python tests
+        run: |
+          python3 -m unittest discover tests
+          cd tools/opencode_bridge && python3 -m unittest
