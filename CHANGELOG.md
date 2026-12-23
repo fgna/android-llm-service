@@ -10,6 +10,9 @@ The project follows semantic versioning where practical.
 
 - Several imported models with one active model; clients can list them and request a specific one (#2).
 - Streaming generation over Binder and API version detection (`getApiVersion`). All existing AIDL methods are unchanged.
+- Streamed answers from your own server and the agent service, with a fallback for servers without streaming (Binder API version 3).
+- Recommended models with size, license and download link; the app itself downloads nothing.
+- Signed, reproducible releases through GitHub Actions.
 - Optional OpenAI-compatible local HTTP API with streaming, off by default and always token-protected (#3).
 - A changed certificate fingerprint keeps the saved token after explicit confirmation; unsaved settings are marked and cannot be tested by mistake (#44).
 - Import progress, adaptive launcher icon, store metadata and F-Droid build preparation.

@@ -45,7 +45,15 @@ boolean cancelRequest(String requestId);
 
 `getApiVersion()` returns 0 on services older than 1.1.0; call the other version 2 methods only for a value of 2 or more. `getModelsJson()` returns `[{"id","name","sizeBytes","active"}]`. An empty `modelId` uses the active model, any other value is valid for the `on-device` profile only. Switching models reloads the runtime, which takes several seconds.
 
-`onToken` delivers text deltas, followed by exactly one `onSuccess` (with the complete text) or `onError`. Network profiles currently deliver the whole answer as one delta. The service cancels requests whose client process dies.
+`onToken` delivers text deltas, followed by exactly one `onSuccess` (with the complete text) or `onError`. Network profiles stream if the server supports it, otherwise the whole answer arrives as one delta. The text in `onSuccess` is authoritative; for the agent it can differ from the deltas. The service cancels requests whose client process dies.
+
+### Streaming agent answers (API version 3)
+
+```aidl
+void generateAgentStreaming(String requestId, String profileId, String prompt, String capabilitiesJson, String publicQuery, ILlmStreamCallback callback);
+```
+
+The streaming variant of `generateWithCapabilities` and `generateWithPublicQuery`. `publicQuery` is required with the `web` capability and must be null without it.
 
 Stable error codes: `INVALID_REQUEST`, `UNKNOWN_PROVIDER`, `UNKNOWN_MODEL`, `PROVIDER_NOT_READY`, `PROVIDER_ACCESS_DENIED`, `NETWORK_FAILURE`, `MODEL_CAPABILITY_MISMATCH`, `GENERATION_FAILURE`, `REQUEST_CANCELLED`, `REQUEST_ALREADY_ACTIVE`.
 

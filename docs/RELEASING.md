@@ -33,6 +33,37 @@ Raise `versionCode` and `versionName` in `app/build.gradle.kts`, move the change
 
 See [`FDROID.md`](FDROID.md) for the build recipe and the submission steps.
 
+## Release key (once)
+
+Every release must be signed with the same key. Without it, existing installations can never be updated again, so keep a backup of the file and its password outside GitHub.
+
+Run this on a trusted computer with a JDK and the GitHub CLI:
+
+```bash
+umask 077
+keytool -genkeypair -keystore android-llm-service-release.jks -storetype PKCS12 -alias release \
+  -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=AndroidLlmService"
+base64 < android-llm-service-release.jks | tr -d '\n' | gh secret set RELEASE_KEYSTORE_BASE64 --repo fgna/android-llm-service
+gh secret set RELEASE_KEYSTORE_PASSWORD --repo fgna/android-llm-service
+keytool -list -v -keystore android-llm-service-release.jks -alias release \
+  | sed -n 's/^[[:space:]]*SHA256: //p' | tr -d ':' | tr 'A-F' 'a-f'
+```
+
+The last command prints the certificate fingerprint for `AllowedAPKSigningKeys` in the F-Droid recipe.
+
+## Signed release
+
+Publishing a GitHub Release for a `v*` tag starts `.github/workflows/release.yml`. It tests, builds, signs and attaches `AndroidLlmService-<version>.apk`. A release created by another workflow does not start it; run it by hand from the Actions tab with the tag.
+
+## Reproducible builds
+
+F-Droid builds the app itself and publishes our signed APK only if both are identical. Users can then switch between GitHub and F-Droid without losing data. To check a release:
+
+1. Build the tag with `./gradlew assembleRelease` in two different directories; the unsigned APKs must have the same SHA-256.
+2. Run `apksigcopier compare <signed>.apk --unsigned app-release-unsigned.apk`.
+
+The signing options in the workflow matter: the older v1 signature adds files to the APK and breaks this check. The unsigned APKs came out identical on 2026-12-23 with JDK 21 on one Linux machine. A build with the JDK 17 of the workflow has not been compared with that yet.
+
 ## Tag and release
 
 Create an annotated tag from the release commit and push it:
@@ -44,6 +75,6 @@ git tag -a v1.0.0 -m "Android LLM Service v1.0.0"
 git push origin v1.0.0
 ```
 
-Then create a GitHub Release from that tag with concise release notes covering user-visible changes, compatibility notes, security changes, and known limitations.
+Then create a GitHub Release from that tag, which also builds and attaches the signed APK. Use concise release notes covering user-visible changes, compatibility notes, security changes, and known limitations.
 
 Do not publish signing keys, keystores, model files, local configuration, or credentials as release assets.

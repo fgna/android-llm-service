@@ -3,3 +3,4 @@
 • Optional local HTTP API
 • Simpler certificate changes for your own server
 • Model import no longer freezes the app
+• Recommended models with license

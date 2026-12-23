@@ -3,3 +3,4 @@
 • Optionale lokale HTTP-API
 • Einfacherer Zertifikatswechsel beim eigenen Server
 • Der Modell-Import friert die App nicht mehr ein
+• Modellempfehlungen mit Lizenz
