@@ -37,6 +37,7 @@ internal data class LanHttpResponse(val status: Int, val body: String)
 internal suspend fun readLanResponse(
     connection: HttpURLConnection,
     requestBody: String? = null,
+    stream: ChatStream? = null,
 ): LanHttpResponse = suspendCancellableCoroutine { continuation ->
     continuation.invokeOnCancellation { connection.disconnect() }
     val started = System.nanoTime()
@@ -52,9 +53,16 @@ internal suspend fun readLanResponse(
         val status = connection.responseCode
         httpStatus = status
         phase = "response body"
+        val events = stream?.takeIf {
+            status in 200..299 && connection.contentType.orEmpty().startsWith("text/event-stream", ignoreCase = true)
+        }
         val body = (if (status in 200..299) connection.inputStream else connection.errorStream)
             ?.bufferedReader(Charsets.UTF_8)
-            ?.use { it.readText() }
+            ?.use { reader ->
+                if (events == null) return@use reader.readText()
+                while (continuation.isActive) events.line(reader.readLine() ?: break)
+                if (continuation.isActive) chatResponse(events.result()) else ""
+            }
             .orEmpty()
         if (continuation.isActive) continuation.resume(LanHttpResponse(status, body))
     } catch (failure: Throwable) {
@@ -69,6 +77,19 @@ internal suspend fun readLanResponse(
     } finally {
         connection.disconnect()
     }
+}
+
+/** A streamed answer in the shape of a normal one, so both take the same path afterwards. */
+private fun chatResponse(text: String): String = JSONObject().put(
+    "choices", JSONArray().put(JSONObject().put("message", JSONObject().put("content", text))),
+).toString()
+
+/** Servers without streaming refuse the request before they start working on it. */
+private val STREAMING_REFUSED = setOf(400, 422)
+
+internal suspend fun postWithStreamingFallback(stream: ChatStream?, post: suspend (ChatStream?) -> LanHttpResponse): LanHttpResponse {
+    val response = post(stream)
+    return if (stream != null && response.status in STREAMING_REFUSED) post(null) else response
 }
 
 internal interface LanEndpointProvider {
@@ -138,7 +159,15 @@ internal class LanInferenceProvider(
 
     override suspend fun generate(prompt: String): GenerationResult = generateWithCapabilities(prompt, JSONArray())
 
-    suspend fun generateWithCapabilities(prompt: String, capabilities: JSONArray, publicQuery: String? = null): GenerationResult = withContext(Dispatchers.IO) {
+    override suspend fun generateStreaming(prompt: String, onToken: (String) -> Unit): GenerationResult =
+        generateWithCapabilities(prompt, JSONArray(), onToken = onToken)
+
+    suspend fun generateWithCapabilities(
+        prompt: String,
+        capabilities: JSONArray,
+        publicQuery: String? = null,
+        onToken: ((String) -> Unit)? = null,
+    ): GenerationResult = withContext(Dispatchers.IO) {
         try {
             val snapshot = preferences.all
         val config = currentConfig(snapshot)
@@ -155,7 +184,6 @@ internal class LanInferenceProvider(
 
         val request = JSONObject()
             .put("model", resolvedModel)
-            .put("stream", false)
             .put(
                 "messages",
                 JSONArray().put(JSONObject().put("role", "user").put("content", prompt)),
@@ -167,20 +195,27 @@ internal class LanInferenceProvider(
         }
 
         val started = System.nanoTime()
-        val connection = (URL(chatCompletionsUrl(config.normalizedBaseUrl)).openConnection() as javax.net.ssl.HttpsURLConnection).apply {
-            if (pin.isNotBlank()) sslSocketFactory = pinnedLanSocketFactory(pin)
-            instanceFollowRedirects = false
-            setRequestProperty("Authorization", "Bearer $token")
-            requestMethod = "POST"
-            connectTimeout = 10_000
-            readTimeout = if (agent) 350_000 else 120_000
-            doOutput = true
-            setFixedLengthStreamingMode(request.toString().toByteArray(Charsets.UTF_8).size)
-            setRequestProperty("Content-Type", "application/json")
-            setRequestProperty("Accept", "application/json")
+        suspend fun post(stream: ChatStream?): LanHttpResponse {
+            val body = request.put("stream", stream != null).toString()
+            val connection = (URL(chatCompletionsUrl(config.normalizedBaseUrl)).openConnection() as javax.net.ssl.HttpsURLConnection).apply {
+                if (pin.isNotBlank()) sslSocketFactory = pinnedLanSocketFactory(pin)
+                instanceFollowRedirects = false
+                setRequestProperty("Authorization", "Bearer $token")
+                requestMethod = "POST"
+                connectTimeout = 10_000
+                readTimeout = if (agent) 350_000 else 120_000
+                doOutput = true
+                setFixedLengthStreamingMode(body.toByteArray(Charsets.UTF_8).size)
+                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("Accept", if (stream == null) "application/json" else "text/event-stream, application/json")
+                // Compression would hold tokens back.
+                if (stream != null) setRequestProperty("Accept-Encoding", "identity")
+            }
+            return readLanResponse(connection, body, stream)
         }
 
-        val (status, responseBody) = readLanResponse(connection, request.toString())
+        var streamed = false
+        val (status, responseBody) = postWithStreamingFallback(onToken?.let { emit -> ChatStream { streamed = true; emit(it) } }, ::post)
         if (status !in 200..299) {
                 throw ProviderException(
                     classifyLanHttpFailure(responseBody),
@@ -194,6 +229,7 @@ internal class LanInferenceProvider(
                 .getJSONObject("message")
                 .getString("content")
                 .trim()
+        if (!streamed) onToken?.invoke(text)
 
         GenerationResult(
             text = text,

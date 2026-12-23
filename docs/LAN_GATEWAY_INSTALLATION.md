@@ -102,6 +102,7 @@ server {{
         if ($request_method != POST) {{ return 405; }}
         proxy_set_header Authorization "Bearer {key}";
         proxy_read_timeout 110s;
+        proxy_buffering off;  # Streamed answers
         proxy_pass http://192.168.1.142:9090;
     }}
     location / {{ return 404; }}

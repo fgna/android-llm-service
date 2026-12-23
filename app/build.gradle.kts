@@ -34,6 +34,8 @@ android {
     }
 
     testOptions.unitTests.isIncludeAndroidResources = true
+    // Robolectric would install Conscrypt for the whole JVM, whose TLS server fails on a current JDK.
+    testOptions.unitTests.all { it.systemProperty("robolectric.conscryptMode", "OFF") }
 
     buildFeatures {
         compose = true

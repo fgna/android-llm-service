@@ -127,18 +127,9 @@ class LlmBinderService : Service() {
         override fun generateWithPublicQuery(requestId: String?, profileId: String?, prompt: String?,
             capabilitiesJson: String?, publicQuery: String?, callback: ILlmResultCallback?) {
             if (callback == null) return
-            val selected = runCatching { org.json.JSONArray(capabilitiesJson ?: "[]") }.getOrNull()
-            if (profileId != "agent" || selected == null || selected.length() > 32 ||
-                (0 until selected.length()).any { selected.opt(it) !is String }) {
-                safeError(callback, "INVALID_REQUEST", "Invalid capability selection")
-                return
-            }
-            val web = (0 until selected.length()).any { selected.optString(it) == "web" }
-            if ((web && (publicQuery == null || publicQuery.trim().length !in 1..500)) ||
-                (!web && publicQuery != null)) {
-                safeError(callback, "INVALID_REQUEST", "Explicit public query required for web")
-                return
-            }
+            val selected = agentSelection(profileId, capabilitiesJson, publicQuery) { code, message ->
+                safeError(callback, code, message)
+            } ?: return
             startRequest(Binder.getCallingUid(), requestId, profileId, prompt,
                 RequestCallbacks({ result -> safeMetadataSuccess(callback, result) },
                     { code, message -> safeError(callback, code, message) }, callback.asBinder()), selected, publicQuery)
@@ -151,19 +142,22 @@ class LlmBinderService : Service() {
         override fun generateStreaming(requestId: String?, profileId: String?, modelId: String?,
             prompt: String?, callback: ILlmStreamCallback?) {
             if (callback == null) return
-            val callbacks = RequestCallbacks(
-                onSuccess = { result -> ignoreDeadClient { callback.onSuccess(result.text,
-                    result.initializationMillis, result.generationMillis, result.coldStart,
-                    result.providerId, result.modelName) } },
-                onError = { code, message -> ignoreDeadClient { callback.onError(code, message) } },
-                binder = callback.asBinder(),
-            )
+            val callbacks = streamCallbacks(callback)
             if (!modelId.isNullOrBlank() && profileId != ProviderIds.ON_DEVICE) {
                 callbacks.onError("INVALID_REQUEST", "A model can only be selected for the on-device profile.")
                 return
             }
             startRequest(Binder.getCallingUid(), requestId, profileId, prompt, callbacks,
                 modelId = modelId, onToken = { delta -> ignoreDeadClient { callback.onToken(delta) } })
+        }
+
+        override fun generateAgentStreaming(requestId: String?, profileId: String?, prompt: String?,
+            capabilitiesJson: String?, publicQuery: String?, callback: ILlmStreamCallback?) {
+            if (callback == null) return
+            val callbacks = streamCallbacks(callback)
+            val selected = agentSelection(profileId, capabilitiesJson, publicQuery, callbacks.onError) ?: return
+            startRequest(Binder.getCallingUid(), requestId, profileId, prompt, callbacks, selected, publicQuery,
+                onToken = { delta -> ignoreDeadClient { callback.onToken(delta) } })
         }
 
         override fun cancelRequest(requestId: String?): Boolean {
@@ -237,6 +231,31 @@ class LlmBinderService : Service() {
         super.onDestroy()
     }
 
+    private fun streamCallbacks(callback: ILlmStreamCallback) = RequestCallbacks(
+        onSuccess = { result -> ignoreDeadClient { callback.onSuccess(result.text,
+            result.initializationMillis, result.generationMillis, result.coldStart,
+            result.providerId, result.modelName) } },
+        onError = { code, message -> ignoreDeadClient { callback.onError(code, message) } },
+        binder = callback.asBinder(),
+    )
+
+    /** The requested capabilities, or null after reporting why they are not acceptable. */
+    private fun agentSelection(profileId: String?, capabilitiesJson: String?, publicQuery: String?,
+        onError: (String, String) -> Unit): org.json.JSONArray? {
+        val selected = runCatching { org.json.JSONArray(capabilitiesJson ?: "[]") }.getOrNull()
+        if (profileId != "agent" || selected == null || selected.length() > 32 ||
+            (0 until selected.length()).any { selected.opt(it) !is String }) {
+            onError("INVALID_REQUEST", "Invalid capability selection")
+            return null
+        }
+        val web = (0 until selected.length()).any { selected.optString(it) == "web" }
+        if ((web && (publicQuery == null || publicQuery.trim().length !in 1..500)) || (!web && publicQuery != null)) {
+            onError("INVALID_REQUEST", "Explicit public query required for web")
+            return null
+        }
+        return selected
+    }
+
     private fun startRequest(
         callerUid: Int,
         requestId: String?,
@@ -284,7 +303,7 @@ class LlmBinderService : Service() {
                 }
                 val result = when {
                     capabilities != null && provider is LanInferenceProvider ->
-                        provider.generateWithCapabilities(cleanPrompt, capabilities, publicQuery)
+                        provider.generateWithCapabilities(cleanPrompt, capabilities, publicQuery, onToken)
                     onToken != null && provider is OnDeviceInferenceProvider ->
                         provider.generateStreaming(modelId, cleanPrompt, onToken)
                     onToken != null -> provider.generateStreaming(cleanPrompt, onToken)
@@ -386,7 +405,7 @@ class LlmBinderService : Service() {
     }
 
     private companion object {
-        const val API_VERSION = 2
+        const val API_VERSION = 3
         const val MAX_IMAGE_BYTES = 32L * 1024 * 1024
     }
 }

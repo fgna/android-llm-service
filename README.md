@@ -76,7 +76,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ## First run
 
 1. Open **Android LLM Service**.
-2. Import a `.litertlm` model that is already stored on the phone.
+2. Import a `.litertlm` model that is already stored on the phone. The app recommends some and opens their download in the browser.
 3. Run diagnostics if you want to verify model access and runtime initialization.
 4. Send a prompt from the built-in test UI.
 5. Client apps that declare the Binder permission can use the service directly; no manual approval step is required.

@@ -371,6 +371,8 @@ internal fun AppScreen(
                                         ) { Text(tr("Modelldatei prüfen", "Check model file")) }
                                     }
 
+                                    RecommendedModels(expandedAtStart = models.isEmpty(), tr = ::tr)
+
                                     if (diagnostic.isNotBlank()) {
                                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                                         Text(diagnostic, style = MaterialTheme.typography.bodySmall)

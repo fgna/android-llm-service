@@ -26,6 +26,8 @@ AutoName: Android LLM Service
 RepoType: git
 Repo: https://github.com/fgna/android-llm-service.git
 
+Binaries: https://github.com/fgna/android-llm-service/releases/download/v%v/AndroidLlmService-%v.apk
+
 Builds:
   - versionName: 1.1.0
     versionCode: 2
@@ -33,6 +35,8 @@ Builds:
     subdir: app
     gradle:
       - yes
+
+AllowedAPKSigningKeys: <certificate fingerprint, lowercase, without colons>
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags
@@ -42,8 +46,8 @@ CurrentVersionCode: 2
 
 ## Submission
 
-1. Merge, tag `v1.1.0` and push the tag.
+1. Create the release key and publish the signed release `v1.1.0` as described in [RELEASING.md](RELEASING.md). F-Droid needs the APK behind `Binaries`.
 2. Fork fdroiddata, add the recipe and run `fdroid lint`, `fdroid checkupdates` and `fdroid build -l de.fgna.androidllmservice`.
 3. Open a merge request there.
 
-F-Droid signs with its own key unless reproducible builds are set up. Users of a GitHub APK must uninstall it before switching, which deletes the imported models. The LocalChat network grant is bound to the LocalChat signing key and has to be given again after such a switch.
+With `Binaries` and `AllowedAPKSigningKeys` F-Droid distributes our signature, so users can switch between GitHub and F-Droid. Builds signed with another key, such as debug builds, must be uninstalled once. That deletes the imported models, and the network grant for LocalChat has to be given again if its key changes.
