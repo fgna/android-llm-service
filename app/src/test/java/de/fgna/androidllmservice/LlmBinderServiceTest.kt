@@ -78,6 +78,25 @@ class LlmBinderServiceTest {
         }
     }
 
+    @Test
+    fun agentCallsReachOnlyTheChosenAgent() {
+        val catalog = NetworkServers(app)
+        val writer = catalog.addAgent("Writer") // Without a server it cannot answer, and nobody else may.
+        val service = service()
+        fun ask(profile: String) = service.generateWithCapabilities("r-$profile", profile, "hi", "[]", object : ILlmResultCallback.Stub() {
+            override fun onSuccess(text: String, init: Long, generation: Long, cold: Boolean, provider: String, model: String) { events += "ok" }
+            override fun onError(code: String, message: String) { events += code }
+        })
+        ask(writer.id)
+        assertEquals("PROVIDER_NOT_READY", event())
+        ask("lan") // A server is not an agent.
+        assertEquals("INVALID_REQUEST", event())
+        assertTrue(runCatching { service.getAgentCapabilitiesForProfile("missing") }.isFailure)
+        catalog.removeAgent(writer.id)
+        ask(writer.id)
+        assertEquals("INVALID_REQUEST", event())
+    }
+
     private class Provider : InferenceProvider {
         val answer = CompletableDeferred<GenerationResult>()
         override val id = ProviderIds.ON_DEVICE

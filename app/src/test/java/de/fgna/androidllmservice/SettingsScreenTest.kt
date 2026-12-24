@@ -153,13 +153,36 @@ class SettingsScreenTest {
         org.junit.Assert.assertEquals(listOf("lan", "agent-server"), catalog.servers().map { it.id })
         click("agent-server")
         compose.onNodeWithText(tr("Entfernen", "Remove")).performScrollTo().assertIsNotEnabled()
-        compose.onNodeWithText(tr("Der Agent nutzt diesen Server.", "The agent uses this server."), substring = true).assertExists()
+        compose.onNodeWithText(tr("Wird genutzt von: Helper", "Used by: Helper"), substring = true).assertExists()
+    }
+
+    @Test
+    fun agentsCanBeAddedMovedAndRemoved() {
+        render(StateRestorationTester(compose))
+        fun enterName(value: String) {
+            compose.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextReplacement(value)
+            compose.onNodeWithText(tr("Übernehmen", "Apply")).performClick()
+        }
+        tab("Agents")
+        compose.onNodeWithText("Pydantic AI · agent-server").assertExists()
+        click(tr("Agent hinzufügen", "Add agent"))
+        enterName("Writer")
+        compose.onNodeWithText("Pydantic AI · " + tr("kein Server gewählt", "no server selected")).assertExists()
+        click("lan")
+        compose.onNodeWithText("Pydantic AI · lan").assertExists()
+        click(tr("Agent-ID ändern", "Change agent ID"))
+        enterName("writer-agent")
+        org.junit.Assert.assertEquals(NetworkAgent("new", "Writer", "lan", "writer-agent"), catalog.agents().last())
+        click(tr("Entfernen", "Remove"))
+        compose.onNodeWithText(tr("Löschen", "Delete")).performClick()
+        compose.onNodeWithText("Writer").assertDoesNotExist()
+        org.junit.Assert.assertEquals(listOf("agent"), catalog.agents().map { it.id })
     }
 
     private class FakeCatalog(endpoints: List<Endpoint>, private val agent: Endpoint) : ServerCatalog {
         private val endpoints = endpoints.associateBy { it.id }.toMutableMap()
         private var servers = endpoints.map { NetworkServer(it.id, it.id) }
-        private var agentServer = "agent-server"
+        private var agents = listOf(NetworkAgent("agent", "Helper", "agent-server"))
         override fun servers() = servers
         override fun endpoint(serverId: String) = endpoints.getValue(serverId)
         override fun add(name: String) = NetworkServer("new", name).also {
@@ -172,9 +195,11 @@ class SettingsScreenTest {
         override fun rename(serverId: String, name: String) = change(serverId) { it.copy(name = name) }
         override fun setOffered(serverId: String, offered: Boolean) = change(serverId) { it.copy(offered = offered) }
         override fun remove(serverId: String) { servers = servers.filterNot { it.id == serverId } }
-        override fun agentServerId() = agentServer
-        override fun setAgentServer(serverId: String) { agentServer = serverId }
-        override fun agent() = agent
+        override fun agents() = agents
+        override fun agentEndpoint(agentId: String) = agent
+        override fun addAgent(name: String) = NetworkAgent("new", name, null).also { agents = agents + it }
+        override fun updateAgent(agent: NetworkAgent) { agents = agents.map { if (it.id == agent.id) agent else it } }
+        override fun removeAgent(agentId: String) { agents = agents.filterNot { it.id == agentId } }
     }
 
     private class Endpoint(override val id: String, private var model: String) : LanEndpointProvider {

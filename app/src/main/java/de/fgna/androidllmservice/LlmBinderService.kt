@@ -61,10 +61,12 @@ class LlmBinderService : Service() {
             requests.start(BinderRequests.Request(Binder.getCallingUid(), requestId, profileId, prompt, callbacks(callback)) { generate(it) })
         }
 
-        override fun getAgentCapabilitiesJson(): String {
+        override fun getAgentCapabilitiesJson(): String = getAgentCapabilitiesForProfile(NetworkServers.AGENT)
+
+        override fun getAgentCapabilitiesForProfile(profileId: String?): String {
             if (!canUseNetworkProvider(Binder.getCallingUid())) throw SecurityException("Network access denied")
             return try {
-                kotlinx.coroutines.runBlocking { providers.agentCapabilitiesJson() }
+                kotlinx.coroutines.runBlocking { providers.agentCapabilitiesJson(profileId.orEmpty()) }
             } catch (failure: Exception) {
                 throw CapabilityDiscoveryFailure.translate(failure)
             }
@@ -171,7 +173,7 @@ class LlmBinderService : Service() {
     private fun agentSelection(profileId: String?, capabilitiesJson: String?, publicQuery: String?,
         onError: (String, String) -> Unit): org.json.JSONArray? {
         val selected = runCatching { org.json.JSONArray(capabilitiesJson ?: "[]") }.getOrNull()
-        if (profileId != "agent" || selected == null || selected.length() > 32 ||
+        if (!providers.isAgent(profileId.orEmpty()) || selected == null || selected.length() > 32 ||
             (0 until selected.length()).any { selected.opt(it) !is String }) {
             onError("INVALID_REQUEST", "Invalid capability selection")
             return null
@@ -187,7 +189,7 @@ class LlmBinderService : Service() {
     private fun canUseNetworkProvider(uid: Int): Boolean = networkGrant.allows(uid)
 
     private companion object {
-        const val API_VERSION = 3
+        const val API_VERSION = 4
         const val MAX_IMAGE_BYTES = 32L * 1024 * 1024
     }
 }

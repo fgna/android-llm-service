@@ -86,6 +86,8 @@ internal fun guideTopics(tr: Tr): List<GuideTopic> = listOf(
                 "Add it as a server on the Remote tab. Turn off Offer to apps as a model there if only the agent needs it."),
             tr("Wähle den Server im Tab „Agents“ aus. Der Verbindungstest zeigt, was der Agent kann.",
                 "Select the server on the Agents tab. The connection test shows what the agent can do."),
+            tr("Mit „Agent hinzufügen“ legst du weitere an, auch auf demselben Server. Dort unterscheidet sie die Agent-ID.",
+                "Use Add agent for more, also on the same server. The agent ID tells them apart there."),
             tr("Schalte die Fähigkeiten in LocalChat für jede Unterhaltung einzeln ein.",
                 "Turn on the capabilities in LocalChat for each conversation."),
         ),

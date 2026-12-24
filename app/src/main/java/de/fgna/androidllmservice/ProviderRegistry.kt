@@ -18,11 +18,12 @@ internal class ProviderRegistry(context: Context, private val modelStore: ModelS
 
     fun provider(id: String): InferenceProvider = when (id) {
         onDevice.id -> onDevice
-        NetworkServers.AGENT -> servers.agent()
-        else -> servers.offeredProvider(id) ?: throw IllegalArgumentException("Unknown provider profile '$id'.")
+        else -> servers.agentProvider(id) ?: servers.offeredProvider(id) ?: throw IllegalArgumentException("Unknown provider profile '$id'.")
     }
 
-    suspend fun agentCapabilitiesJson(): String = servers.agent().discoverCapabilities()
+    fun isAgent(id: String): Boolean = servers.agents().any { it.id == id }
+
+    suspend fun agentCapabilitiesJson(id: String): String = servers.agentEndpoint(id).discoverCapabilities()
 
     fun configureLan(baseUrl: String, model: String) {
         servers.endpoint(ProviderIds.LAN).configure(baseUrl, model)
@@ -30,7 +31,7 @@ internal class ProviderRegistry(context: Context, private val modelStore: ModelS
 
     fun profilesJson(includeNetwork: Boolean = true): String {
         val array = JSONArray()
-        val network = if (includeNetwork) servers.servers().filter { it.offered }.map { servers.endpoint(it.id) } + servers.agent() else emptyList()
+        val network = if (includeNetwork) servers.servers().filter { it.offered }.map { servers.endpoint(it.id) } + servers.agents().map { servers.agentEndpoint(it.id) } else emptyList()
         (listOf(onDevice) + network).map { it.profile() }.forEach { profile ->
             array.put(
                 JSONObject()
@@ -39,7 +40,9 @@ internal class ProviderRegistry(context: Context, private val modelStore: ModelS
                     .put("modelName", profile.modelName)
                     .put("ready", profile.ready)
                     .put("supportsText", profile.supportsText)
-                    .put("supportsImage", profile.supportsImage),
+                    .put("supportsImage", profile.supportsImage)
+                    .put("type", if (profile.agent) "agent" else "model")
+                    .put("server", profile.server),
             )
         }
         return array.toString()

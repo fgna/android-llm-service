@@ -51,6 +51,14 @@ boolean cancelRequest(String requestId);
 
 `getProviderProfilesJson()` lists the profiles a client may use. Beside `on-device`, `lan` and `agent` it contains one profile for every further server the owner offers, with an ID such as `lan-1a2b3c4d-5e6f` and the name of the server as `label`. Use it like `lan`. IDs stay the same when a server is renamed and are never reused. A profile can disappear when the owner removes the server or stops offering it; requests then fail with `UNKNOWN_PROVIDER`. Never replace a missing profile with another one without asking the user.
 
+### Several agents (API version 4)
+
+```aidl
+String getAgentCapabilitiesForProfile(String profileId);
+```
+
+Each profile has a `type` (`model` or `agent`) and the name of its `server` (empty for `on-device`). Services older than version 4 omit both; there `agent` is the only agent. All agent methods accept any profile with type `agent`, and `getAgentCapabilitiesJson()` stands for the profile `agent`. Show the server before sending, and do not pass a conversation from one agent to another without asking the user.
+
 ### Streaming agent answers (API version 3)
 
 ```aidl

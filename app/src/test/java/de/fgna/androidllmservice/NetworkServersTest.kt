@@ -26,6 +26,8 @@ class NetworkServersTest {
         (0 until all.length()).map(all::getJSONObject).associate { it.getString("id") to it.getString("label") to it.getBoolean("ready") }
     }
 
+    private fun moveAgent(serverId: String) = catalog().updateAgent(catalog().agents().first().copy(serverId = serverId))
+
     @Test
     fun releasedSettingsBecomeServersWithoutLoss() {
         released("lan-provider", "https://lan.example/v1", "qwen", "secret-lan", pin)
@@ -36,9 +38,9 @@ class NetworkServersTest {
 
         catalog().add("Office") // Writes the list for the first time.
         assertEquals(before, prefs("lan-provider").all to prefs("agent-provider").all)
-        assertEquals("agent-server", catalog().agentServerId())
-        assertEquals("https://agent.example/v1", catalog().agent().savedBaseUrl())
-        assertEquals("localchat-agent", catalog().agent().profile().modelName)
+        assertEquals("agent-server", catalog().agents().single().serverId)
+        assertEquals("https://agent.example/v1", catalog().agentEndpoint("agent").savedBaseUrl())
+        assertEquals("localchat-agent", catalog().agentEndpoint("agent").profile().modelName)
         assertEquals("https://lan.example/v1", catalog().endpoint("lan").savedBaseUrl())
         assertEquals(pin, catalog().endpoint("lan").savedFingerprint())
     }
@@ -46,8 +48,8 @@ class NetworkServersTest {
     @Test
     fun newInstallationStartsWithOneEmptyServerAndNoAgent() {
         assertEquals(listOf("lan"), catalog().servers().map { it.id })
-        assertNull(catalog().agentServerId())
-        assertFalse(catalog().agent().profile().ready)
+        assertNull(catalog().agents().single().serverId)
+        assertFalse(catalog().agentEndpoint("agent").profile().ready)
     }
 
     @Test
@@ -71,11 +73,11 @@ class NetworkServersTest {
         val second = catalog().add("Second")
         catalog().endpoint(first.id).configure("https://first.example", "a", token("first"))
         catalog().endpoint(second.id).configure("https://second.example", "b", token("second"))
-        catalog().setAgentServer(first.id)
-        val running = catalog().agent()
-        catalog().setAgentServer(second.id)
+        moveAgent(first.id)
+        val running = catalog().agentEndpoint("agent")
+        moveAgent(second.id)
         assertEquals("https://first.example", running.savedBaseUrl())
-        assertEquals("https://second.example", catalog().agent().savedBaseUrl())
+        assertEquals("https://second.example", catalog().agentEndpoint("agent").savedBaseUrl())
     }
 
     @Test
@@ -94,10 +96,10 @@ class NetworkServersTest {
     fun serverOfTheAgentCannotBeRemoved() {
         val server = catalog().add("Office")
         catalog().endpoint(server.id).configure("https://office.example", "m", token("office"))
-        catalog().setAgentServer(server.id)
+        moveAgent(server.id)
         assertEquals(NetworkServers.SERVER_IN_USE, runCatching { catalog().remove(server.id) }.exceptionOrNull()?.message)
         assertTrue(catalog().endpoint(server.id).hasSavedToken())
-        catalog().setAgentServer("lan")
+        moveAgent("lan")
         catalog().remove(server.id)
         assertEquals(listOf("lan"), catalog().servers().map { it.id })
     }
@@ -123,5 +125,53 @@ class NetworkServersTest {
         }
         catalog().rename(server.id, "OFFICE")
         assertEquals(listOf("LAN", "OFFICE"), catalog().servers().map { it.name })
+    }
+
+    @Test
+    fun severalAgentsShareAServerButKeepTheirOwnIdentity() {
+        val server = catalog().add("Office")
+        catalog().endpoint(server.id).configure("https://office.example", "m", token("office"))
+        moveAgent(server.id)
+        val writer = catalog().addAgent("Writer")
+        assertFalse(catalog().agentEndpoint(writer.id).profile().ready) // No server chosen yet.
+        catalog().updateAgent(writer.copy(serverId = server.id, model = " writer-agent "))
+        val profiles = listOf("agent", writer.id).map { catalog().agentEndpoint(it).profile() }
+        assertEquals(listOf("agent", writer.id), profiles.map { it.id })
+        assertEquals(listOf("localchat-agent", "writer-agent"), profiles.map { it.modelName })
+        assertTrue(profiles.all { it.ready && it.agent && it.server == "Office" })
+
+        val running = checkNotNull(catalog().agentProvider(writer.id))
+        catalog().updateAgent(catalog().agents().last().copy(serverId = "lan"))
+        assertEquals("https://office.example", running.savedBaseUrl())
+        catalog().removeAgent(writer.id)
+        assertNull(catalog().agentProvider(writer.id))
+        assertTrue(catalog().endpoint(server.id).hasSavedToken())
+        assertEquals(listOf("agent"), catalog().agents().map { it.id })
+    }
+
+    @Test
+    fun agentChoiceOfAnEarlierBuildIsKept() {
+        val server = catalog().add("Office")
+        prefs("network-servers").edit().putString("agent-server", server.id).commit()
+        assertEquals(server.id, catalog().agents().single().serverId)
+    }
+
+    @Test
+    fun clientsLearnTypeAndServerOfEveryProfile() {
+        moveAgent("lan")
+        val all = JSONArray(ProviderRegistry(context, ModelStore(context)).profilesJson())
+        val described = (0 until all.length()).map(all::getJSONObject).map { it.getString("id") + "/" + it.getString("type") + "/" + it.getString("server") }
+        assertEquals(listOf("on-device/model/", "lan/model/LAN", "agent/agent/LAN"), described)
+    }
+
+    @Test
+    fun agentNamesAndIdsAreChecked() {
+        val agent = catalog().addAgent("Writer")
+        assertTrue(runCatching { catalog().addAgent("pydantic ai") }.isFailure)
+        assertTrue(runCatching { catalog().updateAgent(agent.copy(name = "Pydantic AI")) }.isFailure)
+        assertTrue(runCatching { catalog().updateAgent(agent.copy(model = " ")) }.isFailure)
+        assertTrue(runCatching { catalog().updateAgent(agent.copy(serverId = "missing")) }.isFailure)
+        assertTrue(runCatching { catalog().updateAgent(agent.copy(id = "missing")) }.isFailure)
+        assertEquals(agent, catalog().agents().last())
     }
 }

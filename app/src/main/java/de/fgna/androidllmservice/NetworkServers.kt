@@ -8,7 +8,13 @@ import org.json.JSONObject
 /** A machine that answers requests. [offered] servers appear to client apps as a profile with the same ID. */
 internal data class NetworkServer(val id: String, val name: String, val offered: Boolean = true)
 
-/** What the settings screen needs to manage servers and the agent that runs on one of them. */
+/**
+ * An AI tool that runs on a server; clients see it as a profile with the same ID. [model] is the name
+ * under which the server offers it. [serverId] is null until the owner has chosen a server.
+ */
+internal data class NetworkAgent(val id: String, val name: String, val serverId: String?, val model: String = NetworkServers.AGENT_MODEL)
+
+/** What the settings screen needs to manage servers and the agents that run on them. */
 internal interface ServerCatalog {
     fun servers(): List<NetworkServer>
     fun endpoint(serverId: String): LanEndpointProvider
@@ -19,10 +25,13 @@ internal interface ServerCatalog {
     /** Deletes address, token and certificate. Refuses while an agent uses the server. */
     fun remove(serverId: String)
 
-    /** Null until the owner has chosen a server for the agent. */
-    fun agentServerId(): String?
-    fun setAgentServer(serverId: String)
-    fun agent(): LanEndpointProvider
+    fun agents(): List<NetworkAgent>
+    fun agentEndpoint(agentId: String): LanEndpointProvider
+    fun addAgent(name: String): NetworkAgent
+
+    /** Saves name, server and model of the agent with the same ID. */
+    fun updateAgent(agent: NetworkAgent)
+    fun removeAgent(agentId: String)
 }
 
 /**
@@ -36,6 +45,7 @@ internal class NetworkServers(
     private val context: Context,
     private val encrypt: (String) -> String = LanTokenCipher::encrypt,
 ) : ServerCatalog {
+    /** Holds the lists of servers and agents, but no address or token. */
     private val index = context.getSharedPreferences("network-servers", Context.MODE_PRIVATE)
 
     override fun servers(): List<NetworkServer> {
@@ -62,13 +72,13 @@ internal class NetworkServers(
 
     override fun add(name: String): NetworkServer = change { servers ->
         // IDs are never reused: a client that remembers a removed server must not reach another one.
-        val added = NetworkServer("lan-" + UUID.randomUUID().toString().take(13), validName(name, null, servers))
+        val added = NetworkServer("lan-" + newId(), validName(name, taken = servers.map { it.name }))
         save(servers + added)
         added
     }
 
     override fun rename(serverId: String, name: String) = change { servers ->
-        val clean = validName(name, find(serverId).id, servers)
+        val clean = validName(name, taken = servers.filterNot { it.id == find(serverId).id }.map { it.name })
         save(servers.map { if (it.id == serverId) it.copy(name = clean) else it })
     }
 
@@ -77,7 +87,7 @@ internal class NetworkServers(
     }
 
     override fun remove(serverId: String) = change { servers ->
-        check(agentServerId() != serverId) { SERVER_IN_USE }
+        check(agents().none { it.serverId == serverId }) { SERVER_IN_USE }
         // Requests that hold the preferences must lose the token too, so clear before deleting.
         check(settings(find(serverId).id).edit().clear().commit()) { "Server could not be removed." }
         save(servers.filterNot { it.id == serverId })
@@ -85,32 +95,67 @@ internal class NetworkServers(
         Unit
     }
 
-    override fun agentServerId(): String? {
+    override fun agents(): List<NetworkAgent> {
         val known = servers().map { it.id }
-        return (index.getString(KEY_AGENT_SERVER, null) ?: AGENT_SERVER).takeIf { it in known }
+        val stored = index.getString(KEY_AGENTS, null)
+            ?: return listOf(NetworkAgent(AGENT, "Pydantic AI", (index.getString(KEY_AGENT_SERVER, null) ?: AGENT_SERVER).takeIf { it in known }))
+        val array = JSONArray(stored)
+        return (0 until array.length()).map(array::getJSONObject).map { item ->
+            NetworkAgent(item.getString("id"), item.getString("name"), item.optString("server").takeIf { it in known }, item.getString("model"))
+        }
     }
 
-    override fun setAgentServer(serverId: String) = change { servers ->
-        save(servers, agentServer = find(serverId).id)
+    override fun agentEndpoint(agentId: String): LanInferenceProvider =
+        requireNotNull(agentProvider(agentId)) { "Unknown agent." }
+
+    /** The provider for a client request, or null if there is no such agent. It keeps its server even if the agent moves. */
+    fun agentProvider(agentId: String): LanInferenceProvider? {
+        val agent = agents().firstOrNull { it.id == agentId } ?: return null
+        val server = servers().firstOrNull { it.id == agent.serverId }
+        return LanInferenceProvider(settings(server?.id ?: NO_SERVER), id = agent.id, label = agent.name,
+            agentModel = agent.model, server = server?.name.orEmpty(), encrypt = encrypt)
     }
 
-    override fun agent(): LanInferenceProvider =
-        LanInferenceProvider(settings(agentServerId() ?: AGENT_SERVER), id = AGENT, label = "Pydantic AI", agentModel = AGENT_MODEL, encrypt = encrypt)
+    override fun addAgent(name: String): NetworkAgent = change {
+        val added = NetworkAgent("agent-" + newId(), validName(name, taken = agents().map { it.name }), serverId = null)
+        saveAgents(agents() + added)
+        added
+    }
+
+    override fun updateAgent(agent: NetworkAgent) = change { servers ->
+        val others = agents().filterNot { it.id == agent.id }
+        require(others.size < agents().size) { "Unknown agent." }
+        require(agent.serverId == null || servers.any { it.id == agent.serverId }) { "Unknown server." }
+        val model = agent.model.trim()
+        require(model.length in 1..MAX_MODEL_LENGTH && model.none(Char::isISOControl)) { "Invalid agent ID." }
+        val clean = agent.copy(name = validName(agent.name, taken = others.map { it.name }), model = model)
+        saveAgents(agents().map { if (it.id == agent.id) clean else it })
+    }
+
+    override fun removeAgent(agentId: String) = change { saveAgents(agents().filterNot { it.id == agentId }) }
+
+    private fun saveAgents(agents: List<NetworkAgent>) {
+        val array = JSONArray(agents.map {
+            JSONObject().put("id", it.id).put("name", it.name).put("server", it.serverId.orEmpty()).put("model", it.model)
+        })
+        check(index.edit().putString(KEY_AGENTS, array.toString()).commit()) { "Agents could not be saved." }
+    }
+
+    private fun newId() = UUID.randomUUID().toString().take(13)
 
     private fun find(serverId: String) = requireNotNull(servers().firstOrNull { it.id == serverId }) { "Unknown server." }
 
     private fun <T> change(action: (List<NetworkServer>) -> T): T = synchronized(LOCK) { action(servers()) }
 
-    private fun save(servers: List<NetworkServer>, agentServer: String? = agentServerId()) {
+    private fun save(servers: List<NetworkServer>) {
         val array = JSONArray(servers.map { JSONObject().put("id", it.id).put("name", it.name).put("offered", it.offered) })
-        val saved = index.edit().putString(KEY_SERVERS, array.toString()).putString(KEY_AGENT_SERVER, agentServer).commit()
-        check(saved) { "Servers could not be saved." }
+        check(index.edit().putString(KEY_SERVERS, array.toString()).commit()) { "Servers could not be saved." }
     }
 
-    private fun validName(name: String, id: String?, servers: List<NetworkServer>): String {
+    private fun validName(name: String, taken: List<String>): String {
         val clean = name.trim()
-        require(clean.length in 1..MAX_NAME_LENGTH && clean.none(Char::isISOControl)) { "Invalid server name." }
-        require(isNameFree(clean, id, servers)) { "Another server already has this name." }
+        require(clean.length in 1..MAX_NAME_LENGTH && clean.none(Char::isISOControl)) { "Invalid name." }
+        require(isNameFree(clean, taken)) { "This name is already used." }
         return clean
     }
 
@@ -130,10 +175,12 @@ internal class NetworkServers(
         const val MAX_NAME_LENGTH = 40
         const val SERVER_IN_USE = "The server is still used by an agent."
         private const val KEY_SERVERS = "servers"
+        const val MAX_MODEL_LENGTH = 200
+        private const val KEY_AGENTS = "agents"
         private const val KEY_AGENT_SERVER = "agent-server"
+        private const val NO_SERVER = "none"
         private val LOCK = Any()
 
-        fun isNameFree(name: String, id: String?, servers: List<NetworkServer>): Boolean =
-            servers.none { it.id != id && it.name.equals(name.trim(), ignoreCase = true) }
+        fun isNameFree(name: String, taken: List<String>): Boolean = taken.none { it.equals(name.trim(), ignoreCase = true) }
     }
 }

@@ -131,8 +131,7 @@ internal fun AppScreen(
                         }
 
                         SettingsTab.AGENTS -> {
-                            AgentCard(network, ::tr)
-                            AgentCapabilities(network.agentState(), ::tr)
+                            AgentsCard(network, ::tr)
                             NetworkAccessCard(networkGranted, grantError, onToggleNetworkGrant, ::tr)
                         }
                     }
