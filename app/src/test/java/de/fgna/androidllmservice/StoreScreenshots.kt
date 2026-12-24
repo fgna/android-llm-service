@@ -47,12 +47,16 @@ class StoreScreenshots {
         val models = listOf("gemma-e4b", "qwen-4b").map {
             RegisteredModel(Uri.EMPTY, "$it.litertlm", 3_650_000_000, "/models/$it.litertlm")
         }
+        val source = FakeModels(models).apply {
+            memory = DeviceMemory(free = 6_000_000_000, total = 12_000_000_000)
+            runtimeState.value = RuntimeState(loadedId = "gemma-e4b", backends = mapOf("gemma-e4b" to "GPU"))
+        }
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         compose.setContent {
             LlmServiceTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     AppScreen(
-                        onDevice = OnDeviceViewModel(context as android.app.Application, FakeModels(models)),
+                        onDevice = OnDeviceViewModel(context as android.app.Application, source),
                         networkGrant = NetworkClientGrant(context),
                         lanProvider = LanInferenceProvider(context),
                         agentProvider = LanInferenceProvider(context, agent = true),

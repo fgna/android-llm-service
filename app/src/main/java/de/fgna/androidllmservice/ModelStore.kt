@@ -62,7 +62,7 @@ internal class ModelStore(private val context: Context) {
         } finally {
             temporary.delete()
         }
-        saveNames(names().put(id, source.displayName))
+        editNames { put(id, source.displayName) }
         preferences.edit().putString(KEY_ACTIVE, id).apply()
         return checkNotNull(find(id))
     }
@@ -99,10 +99,20 @@ internal class ModelStore(private val context: Context) {
         preferences.edit().putString(KEY_ACTIVE, id).apply()
     }
 
+    /** Changes the shown name only; the ID that clients use stays the same. */
+    fun rename(id: String, name: String) {
+        val clean = name.trim()
+        require(clean.length in 1..MAX_NAME_LENGTH && clean.none(Char::isISOControl)) { "Invalid model name." }
+        val models = all()
+        require(models.any { it.id == id }) { "Unknown model." }
+        require(isNameFree(clean, id, models)) { "Another model already has this name." }
+        editNames { put(id, clean) }
+    }
+
     fun remove(id: String) {
         val model = find(id) ?: return
         File(model.localPath).delete()
-        saveNames(names().apply { remove(id) })
+        editNames { remove(id) }
     }
 
     private fun fileFor(id: String) = File(directory, "$id.$EXTENSION")
@@ -110,8 +120,9 @@ internal class ModelStore(private val context: Context) {
     private fun names(): JSONObject =
         runCatching { JSONObject(preferences.getString(KEY_NAMES, "{}") ?: "{}") }.getOrDefault(JSONObject())
 
-    private fun saveNames(names: JSONObject) {
-        preferences.edit().putString(KEY_NAMES, names.toString()).apply()
+    /** An import finishing in the background must not overwrite a rename. */
+    private fun editNames(change: JSONObject.() -> Unit) = synchronized(NAMES_LOCK) {
+        preferences.edit().putString(KEY_NAMES, names().apply(change).toString()).apply()
     }
 
     private fun legacyName(file: File): String =
@@ -141,12 +152,19 @@ internal class ModelStore(private val context: Context) {
 
     private data class SourceModel(val displayName: String, val sizeBytes: Long?)
 
-    private companion object {
-        const val EXTENSION = "litertlm"
-        const val PART = ".part"
-        const val LEGACY_FILE = "model.litertlm"
-        const val KEY_LEGACY_NAME = "model_name"
-        const val KEY_NAMES = "model_names"
-        const val KEY_ACTIVE = "active_model"
+    companion object {
+        const val MAX_NAME_LENGTH = 80
+
+        /** The HTTP API accepts names, so two models must not share one. */
+        fun isNameFree(name: String, id: String, models: List<RegisteredModel>): Boolean =
+            models.none { it.id != id && it.displayName.equals(name.trim(), ignoreCase = true) }
+
+        private val NAMES_LOCK = Any()
+        private const val EXTENSION = "litertlm"
+        private const val PART = ".part"
+        private const val LEGACY_FILE = "model.litertlm"
+        private const val KEY_LEGACY_NAME = "model_name"
+        private const val KEY_NAMES = "model_names"
+        private const val KEY_ACTIVE = "active_model"
     }
 }

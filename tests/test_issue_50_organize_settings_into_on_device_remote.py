@@ -118,7 +118,7 @@ class Issue50SettingsTabsTest(unittest.TestCase):
 
     def test_on_device_tab_keeps_model_and_runtime_management(self):
         self.assertIn("SettingsTab.ON_DEVICE -> OnDeviceTab(onDevice, ::tr)", read("AppScreen.kt"))
-        source = read("OnDeviceTab.kt")
+        source = read("OnDeviceTab.kt") + read("ModelCard.kt")
         for fragment in ("state::startImport", "state.remove(", "state.diagnose(", "state.generate(", "picker.launch"):
             self.assertIn(fragment, source)
 

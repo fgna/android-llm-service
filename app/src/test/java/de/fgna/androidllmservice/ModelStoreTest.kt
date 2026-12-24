@@ -69,6 +69,21 @@ class ModelStoreTest {
     }
 
     @Test
+    fun renamesWithoutChangingTheId() {
+        val first = store.register(source("a.litertlm"))
+        val second = store.register(source("b.litertlm"))
+        store.rename(first.id, "  Quick helper ")
+        assertEquals("Quick helper", ModelStore(context).find(first.id)?.displayName)
+        assertEquals(second.id, store.current()?.id)
+        store.rename(first.id, "quick HELPER") // Its own name is no conflict.
+        listOf("", "  ", "a\nb", "x".repeat(81), "B.litertlm").forEach { name ->
+            assertTrue(name, runCatching { store.rename(first.id, name) }.isFailure)
+        }
+        assertTrue(runCatching { store.rename("missing", "New") }.isFailure)
+        assertEquals("quick HELPER", store.find(first.id)?.displayName)
+    }
+
+    @Test
     fun rejectsUnknownActivation() {
         assertTrue(runCatching { store.activate("../model") }.isFailure)
     }
