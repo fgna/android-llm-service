@@ -16,12 +16,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val networkGrant = NetworkClientGrant(this)
-        val lanProvider = LanInferenceProvider(this)
-        val agentProvider = LanInferenceProvider(this, agent = true)
+        val servers = NetworkServers(applicationContext)
         setContent {
             LlmServiceTheme {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    AppScreen(onDevice, networkGrant, lanProvider, agentProvider)
+                    AppScreen(onDevice, networkGrant, servers)
                 }
             }
         }

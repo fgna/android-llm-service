@@ -138,7 +138,8 @@ Never disable TLS verification.
 
 Install compatible Android LLM Service and LocalChat APKs. Build each with bash ./gradlew test
 assembleDebug, then install the debug APK as an update with adb install -r.
-Configure the following in Android LLM Service:
+In Android LLM Service, open the Remote tab and use the listed server or Add server.
+Configure the following:
 
 - HTTPS URL: https://192.168.1.121:9443/v1
 - Model ID: qwen4-35b-a3b-mtp
@@ -148,7 +149,8 @@ Configure the following in Android LLM Service:
 Save, then Test connection. If the certificate changes at the same URL,
 enter the new fingerprint, save and confirm it; the saved token is kept. A new
 URL always needs the token again. The example certificate expires after 365 days. Grant LocalChat
-network access explicitly. Open LocalChat settings and select the LAN profile.
+network access explicitly. Open LocalChat settings and select the profile
+with the name of the server.
 Send synthetic messages and restart the app to verify history and selection.
 A missing fingerprint causes TLS rejection with a self-signed certificate.
 If a service update breaks the binder connection, reopen LocalChat.

@@ -134,7 +134,7 @@ internal fun capabilityDiscoveryDisplay(discovery: CapabilityDiscovery, tr: (Str
     }
 
 @Composable
-internal fun LanSettings(provider: LanEndpointProvider, state: LanProviderState, tr: (String, String) -> String) {
+internal fun LanSettings(provider: LanEndpointProvider, state: LanProviderState, tr: (String, String) -> String, onSaved: () -> Unit = {}) {
     var url by state.url
     var model by state.model
     var fingerprint by state.fingerprint
@@ -147,7 +147,7 @@ internal fun LanSettings(provider: LanEndpointProvider, state: LanProviderState,
         OutlinedTextField(model, { model = it }, modifier = Modifier.fillMaxWidth(), label = { Text(tr("Modell-ID", "Model ID")) }, singleLine = true)
         OutlinedTextField(token, { token = it }, modifier = Modifier.fillMaxWidth(), label = { Text(if (session.tokenSaved.value && token.isEmpty()) "Bearer token · ********" else "Bearer token") }, supportingText = { if (session.tokenSaved.value) Text(tr("Verschlüsselt gespeichert. Leer lassen zum Behalten; bei neuer URL erneut eingeben.", "Saved encrypted. Leave blank to keep; re-enter for a new URL.")) }, singleLine = true, visualTransformation = PasswordVisualTransformation())
         OutlinedTextField(fingerprint, { fingerprint = it }, modifier = Modifier.fillMaxWidth(), label = { Text("SHA-256 certificate fingerprint") }, supportingText = { Text(tr("Optional für private Zertifikate; aus vertrauenswürdiger Quelle übernehmen.", "Optional for private certificates; copy from a trusted source.")) })
-        Button(enabled = !session.busy.value && url.isNotBlank() && model.isNotBlank() && (token.isNotBlank() || session.tokenSaved.value), onClick = { session.save() }) { Text(tr("Speichern", "Save")) }
+        Button(enabled = !session.busy.value && url.isNotBlank() && model.isNotBlank() && (token.isNotBlank() || session.tokenSaved.value), onClick = { session.save(); onSaved() }) { Text(tr("Speichern", "Save")) }
         if (session.unsaved && session.ready.value) {
             Text(
                 tr("Nicht gespeicherte Änderungen. Der Test nutzt nur gespeicherte Einstellungen.", "Unsaved changes. The test only uses saved settings."),
@@ -172,7 +172,7 @@ internal fun LanSettings(provider: LanEndpointProvider, state: LanProviderState,
                     ) + "\n\n" + tr("Neu", "New") + ":\n" + shown(change.next) + "\n\n" + tr("Bisher", "Previous") + ":\n" + shown(change.previous),
                 )
             },
-            confirmButton = { TextButton(onClick = { session.confirmCertificate() }) { Text(tr("Bestätigen", "Confirm")) } },
+            confirmButton = { TextButton(onClick = { session.confirmCertificate(); onSaved() }) { Text(tr("Bestätigen", "Confirm")) } },
             dismissButton = { TextButton(onClick = { session.dismissCertificate() }) { Text(tr("Abbrechen", "Cancel")) } },
         )
     }

@@ -36,18 +36,17 @@ class Issue50SettingsTabsTest(unittest.TestCase):
         self.assertIn("SettingsTab.ON_DEVICE.id", source)
 
     def test_remote_tab_uses_direct_lan_provider_settings(self):
-        source = read("AppScreen.kt")
-        self.assertIn("LanSettings(lanProvider, lanState, ::tr)", source)
+        self.assertIn("ServersCard(network, ::tr)", read("AppScreen.kt"))
+        self.assertIn("LanSettings(state.endpoint(server), state.draft(server), tr", read("NetworkTabs.kt"))
 
     def test_agents_tab_uses_agent_provider_settings_and_capabilities(self):
         source = read("AppScreen.kt")
-        self.assertIn("LanSettings(agentProvider, agentState, ::tr)", source)
-        self.assertIn("AgentCapabilities(agentState, ::tr)", source)
+        self.assertIn("AgentCard(network, ::tr)", source)
+        self.assertIn("AgentCapabilities(network.agentState(), ::tr)", source)
 
     def test_network_form_drafts_are_retained_across_tab_navigation(self):
-        source = read("AppScreen.kt")
-        self.assertIn("LanProviderState.forProvider(lanProvider)", source)
-        self.assertIn("LanProviderState.forProvider(agentProvider)", source)
+        self.assertIn("remember(servers) { NetworkSettingsState(servers) }", read("AppScreen.kt"))
+        self.assertIn("LanProviderState.forProvider(endpoint(server))", read("NetworkTabs.kt"))
         lan_settings = read("LanSettings.kt")
         for fragment in ("var url by state.url", "var model by state.model", "var fingerprint by state.fingerprint", "var token by state.token"):
             self.assertIn(fragment, lan_settings)
@@ -67,7 +66,7 @@ class Issue50SettingsTabsTest(unittest.TestCase):
     def test_connection_and_save_behavior_is_delegated_to_the_endpoint_session(self):
         lan_settings = read("LanSettings.kt")
         self.assertIn("remember(provider.id) { LanEndpointSession(provider, state, tr) }", lan_settings)
-        self.assertIn("onClick = { session.save() }", lan_settings)
+        self.assertIn("onClick = { session.save(); onSaved() }", lan_settings)
         self.assertIn("scope.launch { session.runConnectionTest() }", lan_settings)
 
     def test_settings_ui_consumes_the_endpoint_provider_seam(self):
@@ -75,8 +74,8 @@ class Issue50SettingsTabsTest(unittest.TestCase):
         self.assertIn("fun forProvider(provider: LanEndpointProvider)", read("LanProviderState.kt"))
         self.assertIn(": InferenceProvider, LanEndpointProvider", read("LanInferenceProvider.kt"))
         main = read("AppScreen.kt")
-        self.assertIn("lanProvider: LanEndpointProvider", main)
-        self.assertIn("agentProvider: LanEndpointProvider", main)
+        self.assertIn("servers: ServerCatalog", main)
+        self.assertIn("fun endpoint(serverId: String): LanEndpointProvider", read("NetworkServers.kt"))
 
     def test_capability_display_mapping_drives_the_agents_tab(self):
         lan_settings = read("LanSettings.kt")
@@ -144,7 +143,7 @@ class Issue50SettingsTabsTest(unittest.TestCase):
         )
 
     def test_saved_settings_and_credentials_are_not_migrated(self):
-        source = read("LanInferenceProvider.kt")
+        source = read("LanInferenceProvider.kt") + read("NetworkServers.kt")
         for fragment in (
             '"lan-provider"',
             '"agent-provider"',

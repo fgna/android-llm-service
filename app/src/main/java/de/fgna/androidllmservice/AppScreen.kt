@@ -37,8 +37,7 @@ import de.fgna.androidllmservice.ui.LlmSectionLabel
 internal fun AppScreen(
     onDevice: OnDeviceViewModel,
     networkGrant: NetworkClientGrant,
-    lanProvider: LanEndpointProvider,
-    agentProvider: LanEndpointProvider,
+    servers: ServerCatalog,
 ) {
     val isGerman = LocalConfiguration.current.locales[0].language == "de"
     fun tr(de: String, en: String): String = if (isGerman) de else en
@@ -48,8 +47,7 @@ internal fun AppScreen(
     var grantError by remember { mutableStateOf(false) }
     var selectedTabId by rememberSaveable { mutableStateOf(SettingsTab.ON_DEVICE.id) }
     val selectedTab = SettingsTabs.byId(selectedTabId)
-    val lanState = remember(lanProvider) { LanProviderState.forProvider(lanProvider) }
-    val agentState = remember(agentProvider) { LanProviderState.forProvider(agentProvider) }
+    val network = remember(servers) { NetworkSettingsState(servers) }
 
     val headerState = when {
         onDevice.failed -> LlmIndicatorState.Warning
@@ -128,23 +126,13 @@ internal fun AppScreen(
                         SettingsTab.ON_DEVICE -> OnDeviceTab(onDevice, ::tr)
 
                         SettingsTab.REMOTE -> {
-                            LlmHairlineSurface(modifier = Modifier.fillMaxWidth()) {
-                                Column(modifier = Modifier.padding(12.dp)) {
-                                    LlmSectionLabel(tr("Direktes LAN-Modell", "Direct LAN model"))
-                                    LanSettings(lanProvider, lanState, ::tr)
-                                }
-                            }
+                            ServersCard(network, ::tr)
                             NetworkAccessCard(networkGranted, grantError, onToggleNetworkGrant, ::tr)
                         }
 
                         SettingsTab.AGENTS -> {
-                            LlmHairlineSurface(modifier = Modifier.fillMaxWidth()) {
-                                Column(modifier = Modifier.padding(12.dp)) {
-                                    LlmSectionLabel("Pydantic AI")
-                                    LanSettings(agentProvider, agentState, ::tr)
-                                }
-                            }
-                            AgentCapabilities(agentState, ::tr)
+                            AgentCard(network, ::tr)
+                            AgentCapabilities(network.agentState(), ::tr)
                             NetworkAccessCard(networkGranted, grantError, onToggleNetworkGrant, ::tr)
                         }
                     }

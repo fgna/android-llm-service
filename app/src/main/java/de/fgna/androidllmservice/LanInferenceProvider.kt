@@ -1,6 +1,6 @@
 package de.fgna.androidllmservice
 
-import android.content.Context
+import android.content.SharedPreferences
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
@@ -115,19 +115,21 @@ internal interface LanEndpointProvider {
     suspend fun extraCapabilities(): List<String> = emptyList()
 }
 
+/** One server with its own [preferences]. With [agentModel] it speaks to the agent service instead of a plain model. */
 internal class LanInferenceProvider(
-    context: Context,
-    private val agent: Boolean = false,
+    private val preferences: SharedPreferences,
+    override val id: String,
+    private val label: String,
+    private val agentModel: String? = null,
     private val encrypt: (String) -> String = LanTokenCipher::encrypt,
 ) : InferenceProvider, LanEndpointProvider {
-    override val id: String = if (agent) "agent" else ProviderIds.LAN
-    private val preferences = context.getSharedPreferences(if (agent) "agent-provider" else "lan-provider", Context.MODE_PRIVATE)
+    private val agent = agentModel != null
 
     override fun profile(): ProviderProfile {
         val config = currentConfig()
         return ProviderProfile(
             id = id,
-            label = if (agent) "Pydantic AI" else "LAN",
+            label = label,
             modelName = config.normalizedModel,
             ready = config.isValid && isSecureLanUrl(config.normalizedBaseUrl) && preferences.contains(KEY_TOKEN),
             supportsImage = false,
@@ -276,7 +278,7 @@ internal class LanInferenceProvider(
         val models = JSONObject(response.body).getJSONArray("data")
         for (i in 0 until models.length()) {
             val model = models.getJSONObject(i)
-            if (model.optString("id") == "localchat-agent") return@withContext JSONObject()
+            if (model.optString("id") == agentModel) return@withContext JSONObject()
                 .put("capabilities", model.getJSONArray("capabilities"))
                 .put("max_enabled_capabilities", model.getInt("max_enabled_capabilities")).toString()
         }
@@ -318,7 +320,7 @@ internal class LanInferenceProvider(
         // gives generation and profile calls one matching endpoint/model snapshot.
         return LanProviderConfig(
             baseUrl = snapshot[KEY_BASE_URL] as? String ?: "",
-            model = if (agent) "localchat-agent" else snapshot[KEY_MODEL] as? String ?: "",
+            model = agentModel ?: snapshot[KEY_MODEL] as? String ?: "",
         )
     }
 

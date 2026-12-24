@@ -17,7 +17,7 @@ class LanCredentialTest {
     private val token = "synthetic-token-0123456789abcdef-0123"
     private val pinA = "aa".repeat(32)
     private val pinB = "bb".repeat(32)
-    private fun provider() = LanInferenceProvider(context, encrypt = { "encrypted:" + it.reversed() })
+    private fun provider() = NetworkServers(context, encrypt = { "encrypted:" + it.reversed() }).endpoint("lan")
     private fun stored() = context.getSharedPreferences("lan-provider", Context.MODE_PRIVATE).getString("encrypted-token", null)
 
     @Test
