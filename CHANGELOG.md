@@ -29,7 +29,7 @@ The project follows semantic versioning where practical.
 - Files of an interrupted model import are removed at the next start.
 - One app can no longer block the service for others: callbacks do not wait for the client, and each app can have at most 16 unfinished requests (`TOO_MANY_REQUESTS`).
 - The OpenCode bridge refuses requests from web pages, and the release key is no longer available to build and test code.
-- The in-app guide and documentation wrongly claimed that models are not copied.
+- The in-app guide covers several models, your own server, the agent and the HTTP API, and no longer claims that models are not copied.
 
 ### Security
 
