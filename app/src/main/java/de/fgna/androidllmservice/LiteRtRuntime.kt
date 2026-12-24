@@ -1,7 +1,6 @@
 package de.fgna.androidllmservice
 
 import android.content.Context
-import android.net.Uri
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Content
 import com.google.ai.edge.litertlm.Contents
@@ -18,16 +17,28 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+/** What the runtime holds. [backends] remembers per model ID what it last ran on. */
+internal data class RuntimeState(
+    val loadingId: String? = null,
+    val loadedId: String? = null,
+    val backends: Map<String, String> = emptyMap(),
+)
+
 internal class LiteRtRuntime(private val context: Context) : AutoCloseable {
-    private data class LoadedModel(val uri: Uri, val engine: Engine, val backend: String)
+    private data class LoadedModel(val id: String, val engine: Engine, val backend: String)
     private val mutex = Mutex()
     private var loaded: LoadedModel? = null
+    private val mutableState = MutableStateFlow(RuntimeState())
+    val state: StateFlow<RuntimeState> = mutableState
     private val idleScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile private var idleUnload: Job? = null
 
@@ -66,7 +77,7 @@ internal class LiteRtRuntime(private val context: Context) : AutoCloseable {
         idleUnload?.cancel()
         try { mutex.withLock {
             val loadStarted = System.nanoTime()
-            val coldStart = loaded?.uri != model.uri
+            val coldStart = loaded?.id != model.id
             if (coldStart) loadPreferredBackend(model)
             val initializationMillis = if (coldStart) elapsedMillis(loadStarted) else 0L
             var current = checkNotNull(loaded)
@@ -77,7 +88,7 @@ internal class LiteRtRuntime(private val context: Context) : AutoCloseable {
                 if (!shouldFallbackToCpu(gpuFailure) || current.backend != "GPU" || !canRetry()) throw gpuFailure
                 closeLoaded()
                 current = loadBackend(model, Backend.CPU(), "CPU")
-                loaded = current
+                showLoaded(current)
                 block(current)
             }
             GenerationResult(
@@ -132,13 +143,33 @@ internal class LiteRtRuntime(private val context: Context) : AutoCloseable {
         }
     }
 
-    suspend fun unload() = withContext(Dispatchers.IO) { mutex.withLock { closeLoaded() } }
+    /** Waits for running work, then frees the model if it is the loaded one. */
+    suspend fun unload(modelId: String) = withContext(Dispatchers.IO) {
+        mutex.withLock { if (loaded?.id == modelId) closeLoaded() }
+    }
+
+    private fun showLoaded(model: LoadedModel) {
+        loaded = model
+        mutableState.update { RuntimeState(loadedId = model.id, backends = it.backends + (model.id to model.backend)) }
+    }
 
     private fun loadPreferredBackend(model: RegisteredModel) {
         closeLoaded()
         check(File(model.localPath).isFile) { "Service-owned model file is missing." }
+        if (memoryFit(model.sizeBytes, deviceMemory(context)) == MemoryFit.TOO_LARGE) {
+            throw ProviderException(ProviderErrorCodes.NOT_ENOUGH_MEMORY, "The model is larger than the memory of this phone.")
+        }
+        mutableState.update { it.copy(loadingId = model.id) }
+        try {
+            showLoaded(loadGpuOrCpu(model))
+        } finally {
+            mutableState.update { it.copy(loadingId = null) }
+        }
+    }
+
+    private fun loadGpuOrCpu(model: RegisteredModel): LoadedModel {
         val gpu = runCatching { loadBackend(model, Backend.GPU(), "GPU") }
-        loaded = gpu.getOrElse { gpuFailure ->
+        return gpu.getOrElse { gpuFailure ->
             runCatching { loadBackend(model, Backend.CPU(), "CPU") }.getOrElse { cpuFailure ->
                 throw IllegalStateException(
                     "LiteRT-LM failed on GPU and CPU. GPU: ${gpuFailure.message}; CPU: ${cpuFailure.message}",
@@ -159,7 +190,7 @@ internal class LiteRtRuntime(private val context: Context) : AutoCloseable {
         )
         try {
             engine.initialize()
-            return LoadedModel(model.uri, engine, name)
+            return LoadedModel(model.id, engine, name)
         } catch (failure: Throwable) {
             runCatching { engine.close() }
             throw failure
@@ -169,6 +200,7 @@ internal class LiteRtRuntime(private val context: Context) : AutoCloseable {
     private fun closeLoaded() {
         val current = loaded ?: return
         loaded = null
+        mutableState.update { it.copy(loadedId = null) }
         runCatching { current.engine.close() }
     }
 

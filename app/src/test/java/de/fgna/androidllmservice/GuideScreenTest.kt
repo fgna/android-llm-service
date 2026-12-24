@@ -6,8 +6,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -37,7 +39,8 @@ class GuideScreenTest {
                 }
             }
         }
-        listOf("Modell hinzufügen", "Aktivieren", "Entfernen", "Lokal ausführen", "API aktivieren").forEach { compose.onNodeWithText(it).assertExists() }
+        listOf("Modell hinzufügen", "Aktivieren", "Lokal ausführen", "API aktivieren").forEach { compose.onNodeWithText(it).assertExists() }
+        listOf("Umbenennen", "Entfernen").forEach { compose.onAllNodesWithText(it).assertCountEquals(models.size) }
         compose.onNodeWithText("Remote").performClick()
         listOf("Speichern", "Verbindung testen", "LocalChat erlauben").forEach { compose.onNodeWithText(it).assertExists() }
 

@@ -15,7 +15,7 @@ curl -N -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
 ## Supported subset
 
 - `GET /v1/models` and `POST /v1/chat/completions`, with or without `stream`.
-- `model`: `auto` (active model), a model ID or an unambiguous file name.
+- `model`: `auto` (active model), a model ID or an unambiguous model name. The name can be changed in the app, the ID cannot.
 - Text messages with the roles `system`, `developer`, `user` and `assistant`. The last message must come from `user`.
 - Sampling parameters such as `temperature` are accepted but ignored. Images, tools and `response_format` are rejected with status 400.
 - Bodies up to 256 KiB, four parallel connections; generations run one after another.

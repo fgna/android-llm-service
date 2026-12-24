@@ -25,15 +25,23 @@ internal class FakeModels(initial: List<RegisteredModel> = emptyList()) : OnDevi
     private var active = initial.firstOrNull()
     val answer = CompletableDeferred<GenerationResult>()
     override val importState = MutableStateFlow<ModelImportState>(ModelImportState.Idle)
+    override val runtimeState = MutableStateFlow(RuntimeState())
+    var memory = DeviceMemory(free = 4, total = 8)
+    override fun memory() = memory
 
     override fun all() = models.toList()
     override fun current() = active
     override fun startImport(uri: Uri) = error("Unexpected model import")
     override fun acknowledgeImport() { importState.value = ModelImportState.Idle }
     override fun activate(model: RegisteredModel) { active = model }
+    override fun rename(model: RegisteredModel, name: String) {
+        val renamed = model.copy(displayName = name)
+        models[models.indexOf(model)] = renamed
+        if (active == model) active = renamed
+    }
     override suspend fun remove(model: RegisteredModel) {
         models -= model
-        active = models.firstOrNull()
+        if (active == model) active = models.firstOrNull()
     }
     override suspend fun generate(model: RegisteredModel, prompt: String) = answer.await()
     override suspend fun diagnose(model: RegisteredModel): ModelDiagnosticResult = error("unreadable")
@@ -90,6 +98,28 @@ class OnDeviceViewModelTest {
         idle()
         assertTrue(state.failed)
         assertEquals("unreadable", status)
+    }
+
+    @Test
+    fun removingAnotherModelKeepsTheActiveOne() {
+        state.remove(models[1])
+        idle()
+        assertEquals(listOf(models[0]), state.models)
+        assertEquals(models[0], state.current)
+    }
+
+    @Test
+    fun memoryNoteCountsTheLoadedModelAsFree() {
+        val big = models[0].copy(sizeBytes = 5)
+        assertEquals(MemoryFit.TIGHT, state.memoryFit(big))
+        source.runtimeState.value = RuntimeState(loadedId = "b", backends = mapOf("b" to "GPU"))
+        idle()
+        assertEquals(MemoryFit.OK, state.memoryFit(big)) // Loading it releases model b.
+        assertEquals(MemoryFit.TOO_LARGE, state.memoryFit(models[0].copy(sizeBytes = 9)))
+        source.memory = DeviceMemory(free = 1, total = 8)
+        state.refreshMemory()
+        assertEquals(MemoryFit.TIGHT, state.memoryFit(big))
+        assertEquals(MemoryFit.OK, state.memoryFit(models[1].copy(sizeBytes = 7))) // Already loaded.
     }
 
     @Test

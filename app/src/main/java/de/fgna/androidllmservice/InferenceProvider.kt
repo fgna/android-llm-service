@@ -45,6 +45,7 @@ internal object ProviderErrorCodes {
     const val REQUEST_CANCELLED = "REQUEST_CANCELLED"
     const val REQUEST_ALREADY_ACTIVE = "REQUEST_ALREADY_ACTIVE"
     const val TOO_MANY_REQUESTS = "TOO_MANY_REQUESTS"
+    const val NOT_ENOUGH_MEMORY = "NOT_ENOUGH_MEMORY"
 }
 
 internal data class ProviderError(val code: String, val message: String)

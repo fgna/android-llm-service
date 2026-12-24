@@ -19,11 +19,14 @@ internal typealias Tr = (String, String) -> String
 /** What the on-device tab needs from storage and runtime. */
 internal interface OnDeviceModels {
     val importState: StateFlow<ModelImportState>
+    val runtimeState: StateFlow<RuntimeState>
+    fun memory(): DeviceMemory
     fun all(): List<RegisteredModel>
     fun current(): RegisteredModel?
     fun startImport(uri: Uri)
     fun acknowledgeImport()
     fun activate(model: RegisteredModel)
+    fun rename(model: RegisteredModel, name: String)
     suspend fun remove(model: RegisteredModel)
     suspend fun generate(model: RegisteredModel, prompt: String): GenerationResult
     suspend fun diagnose(model: RegisteredModel): ModelDiagnosticResult
@@ -38,13 +41,16 @@ private class StoredModels(private val app: Application) : OnDeviceModels {
     }
 
     override val importState = ModelImports.state
+    override val runtimeState get() = runtime.state
+    override fun memory() = deviceMemory(app)
     override fun all() = store.all()
     override fun current() = store.current()
     override fun startImport(uri: Uri) = ModelImports.start(app, uri)
     override fun acknowledgeImport() = ModelImports.acknowledge()
     override fun activate(model: RegisteredModel) = store.activate(model.id)
+    override fun rename(model: RegisteredModel, name: String) = store.rename(model.id, name)
     override suspend fun remove(model: RegisteredModel) {
-        runtime.unload()
+        runtime.unload(model.id)
         withContext(Dispatchers.IO) { store.remove(model.id) }
     }
     override suspend fun generate(model: RegisteredModel, prompt: String) = runtime.generate(model, prompt)
@@ -59,6 +65,8 @@ internal class OnDeviceViewModel(app: Application, private val source: OnDeviceM
     var models by mutableStateOf(source.all()); private set
     var current by mutableStateOf(source.current()); private set
     var importing by mutableStateOf<ModelImportState.Running?>(null); private set
+    var runtime by mutableStateOf(source.runtimeState.value); private set
+    private var memory by mutableStateOf(source.memory())
     /** Null until the owner edits the example prompt. */
     var prompt by mutableStateOf<String?>(null)
     var response by mutableStateOf<String?>(null); private set
@@ -69,6 +77,12 @@ internal class OnDeviceViewModel(app: Application, private val source: OnDeviceM
 
     init {
         viewModelScope.launch { source.importState.collect(::showImport) }
+        viewModelScope.launch {
+            source.runtimeState.collect {
+                runtime = it
+                memory = source.memory()
+            }
+        }
     }
 
     private fun showImport(state: ModelImportState) {
@@ -96,6 +110,28 @@ internal class OnDeviceViewModel(app: Application, private val source: OnDeviceM
     fun startImport(uri: Uri) {
         clearResults()
         source.startImport(uri)
+    }
+
+    /** Free memory changes while other apps are used. */
+    fun refreshMemory() {
+        memory = source.memory()
+    }
+
+    /** Whether [model] fits; a loaded model already does, and another loaded one is released first. */
+    fun memoryFit(model: RegisteredModel): MemoryFit {
+        if (runtime.loadedId == model.id) return MemoryFit.OK
+        val released = models.firstOrNull { it.id == runtime.loadedId }?.sizeBytes ?: 0
+        return memoryFit(model.sizeBytes, memory, released)
+    }
+
+    fun rename(model: RegisteredModel, name: String) {
+        try {
+            source.rename(model, name)
+        } catch (invalid: IllegalArgumentException) {
+            return fail(invalid.message) { it("Umbenennen fehlgeschlagen", "Renaming failed") }
+        }
+        reload()
+        finish { it("Modell umbenannt", "Model renamed") }
     }
 
     fun activate(model: RegisteredModel) {
@@ -162,6 +198,7 @@ internal class OnDeviceViewModel(app: Application, private val source: OnDeviceM
     private fun reload() {
         models = source.all()
         current = source.current()
+        memory = source.memory()
     }
 
     private fun clearResults() {
