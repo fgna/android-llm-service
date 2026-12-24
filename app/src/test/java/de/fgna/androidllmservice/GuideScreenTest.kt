@@ -34,15 +34,14 @@ class GuideScreenTest {
         compose.setContent {
             LlmServiceTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    AppScreen(OnDeviceViewModel(context, FakeModels(models)), NetworkClientGrant(context),
-                        LanInferenceProvider(context), LanInferenceProvider(context, agent = true))
+                    AppScreen(OnDeviceViewModel(context, FakeModels(models)), NetworkClientGrant(context), NetworkServers(context))
                 }
             }
         }
         listOf("Modell hinzufügen", "Aktivieren", "Lokal ausführen", "API aktivieren").forEach { compose.onNodeWithText(it).assertExists() }
         listOf("Umbenennen", "Entfernen").forEach { compose.onAllNodesWithText(it).assertCountEquals(models.size) }
         compose.onNodeWithText("Remote").performClick()
-        listOf("Speichern", "Verbindung testen", "LocalChat erlauben").forEach { compose.onNodeWithText(it).assertExists() }
+        listOf("Speichern", "Verbindung testen", "Server hinzufügen", "Apps als Modell anbieten", "LocalChat erlauben").forEach { compose.onNodeWithText(it).assertExists() }
 
         compose.onNodeWithText("Hilfe").performClick()
         compose.onNodeWithText("Tippe auf „Modell auswählen“", substring = true).assertIsDisplayed()

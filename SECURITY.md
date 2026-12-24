@@ -20,7 +20,7 @@ This is intentionally a lower-friction trust model for a user-controlled local a
 
 The on-device profile runs inference through LiteRT-LM and never sends prompts, images or model data anywhere. There is no telemetry.
 
-The LAN and agent profiles send prompt context to the HTTPS server the owner configured. They need an explicit grant for the installed LocalChat signing identity and are never used as an automatic fallback. Bearer tokens are encrypted with the Android Keystore and excluded from backups.
+The server and agent profiles send prompt context to the HTTPS server the owner configured. Address, token and certificate of each server are stored separately, and a request stays on the server it was started with. They need an explicit grant for the installed LocalChat signing identity and are never used as an automatic fallback. Bearer tokens are encrypted with the Android Keystore and excluded from backups.
 
 Models are copied into app-private storage that is excluded from backups.
 

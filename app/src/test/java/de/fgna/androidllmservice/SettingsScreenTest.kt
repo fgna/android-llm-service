@@ -19,7 +19,9 @@ class SettingsScreenTest {
     private val german get() = Locale.getDefault().language == "de"
     private fun tr(de: String, en: String) = if (german) de else en
     private val remote = Endpoint("lan", "remote-model")
+    private val agentServer = Endpoint("agent-server", "server-model")
     private val agents = Endpoint("agent", "agent-model")
+    private val catalog = FakeCatalog(listOf(remote, agentServer), agents)
 
     private fun render(restoration: StateRestorationTester) {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -28,8 +30,7 @@ class SettingsScreenTest {
                 AppScreen(
                     onDevice = OnDeviceViewModel(context.applicationContext as android.app.Application, FakeModels()),
                     networkGrant = NetworkClientGrant(context),
-                    lanProvider = remote,
-                    agentProvider = agents,
+                    servers = catalog,
                 )
             }
         }
@@ -56,29 +57,31 @@ class SettingsScreenTest {
         edit("SHA-256 certificate fingerprint", "remote-fingerprint")
         compose.onNodeWithText(tr("Verbindung testen", "Test connection")).performScrollTo().assertIsNotEnabled()
 
-        tab("Agents")
-        modelField().assertTextContains("agent-model")
-        edit(tr("Modell-ID", "Model ID"), "agent-saved")
+        click("agent-server")
+        modelField().assertTextContains("server-model")
+        edit(tr("Modell-ID", "Model ID"), "server-saved")
         click(tr("Speichern", "Save"))
-        edit(tr("Modell-ID", "Model ID"), "agent-draft")
-        edit("Bearer token · ********", "synthetic-agent-unsaved")
+        edit(tr("Modell-ID", "Model ID"), "server-draft")
+        edit("Bearer token · ********", "synthetic-server-unsaved")
 
-        tab("Remote")
+        click("lan")
         field("HTTPS URL").assertTextContains("https://remote-draft.example/v1")
         modelField().assertTextContains("remote-draft")
         field("SHA-256 certificate fingerprint").assertTextContains("remote-fingerprint")
         // The password field's displayed length survives navigation, without exposing plaintext.
         field("Bearer token").assertExists()
         tab(tr("Auf Gerät", "On-device"))
-        tab("Agents")
-        modelField().assertTextContains("agent-draft")
+        tab("Remote")
+        click("agent-server")
+        modelField().assertTextContains("server-draft")
         field("Bearer token").assertExists()
 
         restoration.emulateSavedInstanceStateRestore()
-        compose.onNodeWithText("Agents").assertIsSelected()
-        modelField().assertTextContains("agent-saved")
+        compose.onNodeWithText("Remote").assertIsSelected()
+        click("agent-server")
+        modelField().assertTextContains("server-saved")
         field("Bearer token · ********").assertExists()
-        tab("Remote")
+        click("lan")
         modelField().assertTextContains("remote-model")
         field("HTTPS URL").assertTextContains("https://lan.example/v1")
         field("Bearer token · ********").assertExists()
@@ -104,8 +107,7 @@ class SettingsScreenTest {
         agents.extra = listOf("github", "web")
         click(tr("Verbindung testen", "Test connection"))
         compose.onNodeWithText(tr("Fähigkeiten: text, github, web", "Capabilities: text, github, web")).performScrollTo().assertIsDisplayed()
-        edit(tr("Modell-ID", "Model ID"), "new-agent-model")
-        click(tr("Speichern", "Save"))
+        click("lan") // Another server may offer something else.
         compose.onNodeWithText(untested).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(tr("Fähigkeiten: text", "Capabilities: text"), substring = true).assertDoesNotExist()
     }
@@ -123,6 +125,56 @@ class SettingsScreenTest {
         compose.onNodeWithText(tr("Bestätigen", "Confirm")).performClick()
         org.junit.Assert.assertEquals(fingerprint, remote.savedFingerprint())
         compose.onNodeWithText(tr("Verbindung testen", "Test connection")).performScrollTo().assertIsEnabled()
+    }
+
+    @Test
+    fun serversCanBeAddedRenamedOfferedAndRemovedUnlessTheAgentNeedsThem() {
+        render(StateRestorationTester(compose))
+        fun enterName(value: String) {
+            compose.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextReplacement(value)
+        }
+        val apply = tr("Übernehmen", "Apply")
+        tab("Remote")
+        click(tr("Server hinzufügen", "Add server"))
+        enterName("LAN")
+        compose.onNodeWithText(tr("Ein anderer Server heißt schon so.", "Another server already has this name.")).assertExists()
+        compose.onNodeWithText(apply).assertIsNotEnabled()
+        enterName("Office")
+        compose.onNodeWithText(apply).performClick()
+        field("HTTPS URL").assertTextContains("https://new.example/v1") // The new server is open.
+        click(tr("Apps als Modell anbieten", "Offer to apps as a model"))
+        org.junit.Assert.assertFalse(catalog.servers().last().offered)
+        click(tr("Umbenennen", "Rename"))
+        enterName("Home")
+        compose.onNodeWithText(apply).performClick()
+        click(tr("Entfernen", "Remove"))
+        compose.onNodeWithText(tr("Löschen", "Delete")).performClick()
+        compose.onNodeWithText("Home").assertDoesNotExist()
+        org.junit.Assert.assertEquals(listOf("lan", "agent-server"), catalog.servers().map { it.id })
+        click("agent-server")
+        compose.onNodeWithText(tr("Entfernen", "Remove")).performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithText(tr("Der Agent nutzt diesen Server.", "The agent uses this server."), substring = true).assertExists()
+    }
+
+    private class FakeCatalog(endpoints: List<Endpoint>, private val agent: Endpoint) : ServerCatalog {
+        private val endpoints = endpoints.associateBy { it.id }.toMutableMap()
+        private var servers = endpoints.map { NetworkServer(it.id, it.id) }
+        private var agentServer = "agent-server"
+        override fun servers() = servers
+        override fun endpoint(serverId: String) = endpoints.getValue(serverId)
+        override fun add(name: String) = NetworkServer("new", name).also {
+            endpoints[it.id] = Endpoint(it.id, "m")
+            servers = servers + it
+        }
+        private fun change(serverId: String, edit: (NetworkServer) -> NetworkServer) {
+            servers = servers.map { if (it.id == serverId) edit(it) else it }
+        }
+        override fun rename(serverId: String, name: String) = change(serverId) { it.copy(name = name) }
+        override fun setOffered(serverId: String, offered: Boolean) = change(serverId) { it.copy(offered = offered) }
+        override fun remove(serverId: String) { servers = servers.filterNot { it.id == serverId } }
+        override fun agentServerId() = agentServer
+        override fun setAgentServer(serverId: String) { agentServer = serverId }
+        override fun agent() = agent
     }
 
     private class Endpoint(override val id: String, private var model: String) : LanEndpointProvider {

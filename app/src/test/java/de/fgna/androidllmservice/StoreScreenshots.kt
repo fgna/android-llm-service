@@ -58,8 +58,7 @@ class StoreScreenshots {
                     AppScreen(
                         onDevice = OnDeviceViewModel(context as android.app.Application, source),
                         networkGrant = NetworkClientGrant(context),
-                        lanProvider = LanInferenceProvider(context),
-                        agentProvider = LanInferenceProvider(context, agent = true),
+                        servers = NetworkServers(context),
                     )
                 }
             }

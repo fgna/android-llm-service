@@ -47,6 +47,10 @@ boolean cancelRequest(String requestId);
 
 `onToken` delivers text deltas, followed by exactly one `onSuccess` (with the complete text) or `onError`. Network profiles stream if the server supports it, otherwise the whole answer arrives as one delta. The text in `onSuccess` is authoritative; for the agent it can differ from the deltas. The service cancels requests whose client process dies.
 
+### Network profiles
+
+`getProviderProfilesJson()` lists the profiles a client may use. Beside `on-device`, `lan` and `agent` it contains one profile for every further server the owner offers, with an ID such as `lan-1a2b3c4d-5e6f` and the name of the server as `label`. Use it like `lan`. IDs stay the same when a server is renamed and are never reused. A profile can disappear when the owner removes the server or stops offering it; requests then fail with `UNKNOWN_PROVIDER`. Never replace a missing profile with another one without asking the user.
+
 ### Streaming agent answers (API version 3)
 
 ```aidl

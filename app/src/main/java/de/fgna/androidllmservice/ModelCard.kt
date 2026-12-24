@@ -6,12 +6,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -81,13 +79,19 @@ internal fun ModelCard(state: OnDeviceViewModel, tr: Tr) = TabCard {
     }
 
     state.models.firstOrNull { it.id == renamingId }?.let { model ->
-        RenameDialog(model, state.models, tr, onDismiss = { renamingId = null }) { name ->
+        NameDialog(tr("Modell umbenennen", "Rename model"), model.displayName, ModelStore.MAX_NAME_LENGTH, takenText = {
+            if (ModelStore.isNameFree(it, model.id, state.models)) null
+            else tr("Ein anderes Modell heißt schon so.", "Another model already has this name.")
+        }, tr, onDismiss = { renamingId = null }) { name ->
             renamingId = null
             state.rename(model, name)
         }
     }
     state.models.firstOrNull { it.id == removingId }?.let { model ->
-        RemoveDialog(model, tr, onDismiss = { removingId = null }) {
+        DeleteDialog(tr("Modell entfernen?", "Remove model?"),
+            tr("„${model.displayName}“ wird aus dem Service gelöscht. Zum erneuten Nutzen musst du die Datei wieder importieren.",
+                "“${model.displayName}” will be deleted from the service. To use it again, you need to import the file again."),
+            tr, onDismiss = { removingId = null }) {
             removingId = null
             state.remove(model)
         }
@@ -117,46 +121,6 @@ private fun ModelEntry(state: OnDeviceViewModel, model: RegisteredModel, tr: Tr,
             }
         }
     }
-}
-
-@Composable
-private fun RenameDialog(model: RegisteredModel, models: List<RegisteredModel>, tr: Tr, onDismiss: () -> Unit, onRename: (String) -> Unit) {
-    var name by rememberSaveable(model.id) { mutableStateOf(model.displayName) }
-    val taken = !ModelStore.isNameFree(name, model.id, models)
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(tr("Modell umbenennen", "Rename model")) },
-        text = {
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it.filterNot(Char::isISOControl).take(ModelStore.MAX_NAME_LENGTH) },
-                label = { Text(tr("Name", "Name")) },
-                singleLine = true,
-                isError = taken,
-                supportingText = if (taken) {
-                    { Text(tr("Ein anderes Modell heißt schon so.", "Another model already has this name.")) }
-                } else null,
-            )
-        },
-        confirmButton = {
-            TextButton(enabled = name.isNotBlank() && !taken, onClick = { onRename(name) }) { Text(tr("Speichern", "Save")) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Abbrechen", "Cancel")) } },
-    )
-}
-
-@Composable
-private fun RemoveDialog(model: RegisteredModel, tr: Tr, onDismiss: () -> Unit, onRemove: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(tr("Modell entfernen?", "Remove model?")) },
-        text = {
-            Text(tr("„${model.displayName}“ wird aus dem Service gelöscht. Zum erneuten Nutzen musst du die Datei wieder importieren.",
-                "“${model.displayName}” will be deleted from the service. To use it again, you need to import the file again."))
-        },
-        confirmButton = { TextButton(onClick = onRemove) { Text(tr("Löschen", "Delete")) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Abbrechen", "Cancel")) } },
-    )
 }
 
 internal fun modelStateText(id: String, runtime: RuntimeState, tr: Tr): String {

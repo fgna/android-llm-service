@@ -127,7 +127,7 @@ class OnDeviceViewModelTest {
         compose.onNodeWithText("Help").performClick()
         compose.onNodeWithText("Getting started", ignoreCase = true).assertExists()
         compose.onNodeWithText("Remote").performClick()
-        compose.onNodeWithText("Direct LAN model", ignoreCase = true).assertExists()
+        compose.onNodeWithText("Your servers", ignoreCase = true).assertExists()
         compose.onNodeWithText("On-device").performClick()
         androidx.lifecycle.ViewModelProvider(compose.activity)[OnDeviceViewModel::class.java].prompt = "My question"
         compose.onNodeWithText("My question").performScrollTo()
