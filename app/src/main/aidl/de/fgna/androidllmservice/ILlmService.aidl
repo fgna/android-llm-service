@@ -37,4 +37,7 @@ interface ILlmService {
     // API version 3. Streaming variant of generateWithCapabilities and generateWithPublicQuery;
     // publicQuery is required with the web capability and must be null without it.
     void generateAgentStreaming(String requestId, String profileId, String prompt, String capabilitiesJson, String publicQuery, ILlmStreamCallback callback);
+
+    // API version 4. getAgentCapabilitiesJson for any agent; agents are the profiles with type "agent".
+    String getAgentCapabilitiesForProfile(String profileId);
 }

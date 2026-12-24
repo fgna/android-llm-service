@@ -121,6 +121,7 @@ internal class LanInferenceProvider(
     override val id: String,
     private val label: String,
     private val agentModel: String? = null,
+    private val server: String = label,
     private val encrypt: (String) -> String = LanTokenCipher::encrypt,
 ) : InferenceProvider, LanEndpointProvider {
     private val agent = agentModel != null
@@ -133,6 +134,8 @@ internal class LanInferenceProvider(
             modelName = config.normalizedModel,
             ready = config.isValid && isSecureLanUrl(config.normalizedBaseUrl) && preferences.contains(KEY_TOKEN),
             supportsImage = false,
+            server = server,
+            agent = agent,
         )
     }
 
@@ -279,10 +282,11 @@ internal class LanInferenceProvider(
         for (i in 0 until models.length()) {
             val model = models.getJSONObject(i)
             if (model.optString("id") == agentModel) return@withContext JSONObject()
-                .put("capabilities", model.getJSONArray("capabilities"))
-                .put("max_enabled_capabilities", model.getInt("max_enabled_capabilities")).toString()
+                // An agent without this list simply answers text.
+                .put("capabilities", model.optJSONArray("capabilities") ?: JSONArray())
+                .put("max_enabled_capabilities", model.optInt("max_enabled_capabilities")).toString()
         }
-        error("Shared agent model unavailable")
+        error("The server offers no agent with this ID")
     }
 
     private suspend fun resolveModel(config: LanProviderConfig, token: String, pin: String): String {

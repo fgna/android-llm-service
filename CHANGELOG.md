@@ -9,6 +9,7 @@ The project follows semantic versioning where practical.
 ### Added
 
 - Several imported models with one active model; clients can list them and request a specific one (#2).
+- Several named agents, also on the same server. Profiles tell clients their type and server, and capabilities can be read per agent (Binder API version 4, #59).
 - Several named servers, each with its own address, token and certificate. Clients see each offered server as its own profile; the existing LAN and agent settings are kept (#58).
 - Imported models can be renamed and removed individually. The list shows size, load state and GPU or CPU, and warns before loading if memory is short (#60).
 - Streaming generation over Binder and API version detection (`getApiVersion`). All existing AIDL methods are unchanged.

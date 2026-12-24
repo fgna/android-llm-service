@@ -41,8 +41,8 @@ class Issue50SettingsTabsTest(unittest.TestCase):
 
     def test_agents_tab_uses_agent_provider_settings_and_capabilities(self):
         source = read("AppScreen.kt")
-        self.assertIn("AgentCard(network, ::tr)", source)
-        self.assertIn("AgentCapabilities(network.agentState(), ::tr)", source)
+        self.assertIn("AgentsCard(network, ::tr)", source)
+        self.assertIn("AgentCapabilities(agentState, tr)", read("AgentsCard.kt"))
 
     def test_network_form_drafts_are_retained_across_tab_navigation(self):
         self.assertIn("remember(servers) { NetworkSettingsState(servers) }", read("AppScreen.kt"))
