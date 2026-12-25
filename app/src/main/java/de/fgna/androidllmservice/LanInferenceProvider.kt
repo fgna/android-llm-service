@@ -92,11 +92,15 @@ internal suspend fun postWithStreamingFallback(stream: ChatStream?, post: suspen
     return if (stream != null && response.status in STREAMING_REFUSED) post(null) else response
 }
 
-/** The body of a chat request. Without a [temperature] the server uses its own. */
-internal fun chatRequest(model: String, prompt: String, temperature: Double?): JSONObject = JSONObject()
+/**
+ * The body of a chat request. Without a [temperature] the server uses its own. Turning [thinking] off uses the
+ * field that llama.cpp, vLLM and SGLang pass on to the model; it is left out otherwise, as some servers refuse it.
+ */
+internal fun chatRequest(model: String, prompt: String, temperature: Double?, thinking: Boolean = true): JSONObject = JSONObject()
     .put("model", model)
     .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", prompt)))
     .apply { if (temperature != null) put("temperature", temperature) }
+    .apply { if (!thinking) put("chat_template_kwargs", JSONObject().put("enable_thinking", false)) }
 
 /** Reads what the owner typed, with a comma or a point; null if it is not a temperature. */
 internal fun parseTemperature(text: String): Double? =
@@ -107,6 +111,9 @@ internal interface LanEndpointProvider {
 
     /** How freely a model on this server writes, from 0 to 2; null leaves it to the server. */
     var temperature: Double?
+
+    /** Whether a model on this server may reason before it answers. */
+    var thinking: Boolean
 
     fun savedBaseUrl(): String
 
@@ -156,6 +163,12 @@ internal class LanInferenceProvider(
         get() = (preferences.all[KEY_TEMPERATURE] as? String)?.let(::parseTemperature)
         set(value) {
             check(preferences.edit().putString(KEY_TEMPERATURE, value?.toString()).commit()) { "Configuration could not be saved." }
+        }
+
+    override var thinking: Boolean
+        get() = preferences.getBoolean(KEY_THINKING, true)
+        set(value) {
+            check(preferences.edit().putBoolean(KEY_THINKING, value).commit()) { "Configuration could not be saved." }
         }
 
     override fun savedBaseUrl(): String = currentConfig().normalizedBaseUrl
@@ -210,7 +223,8 @@ internal class LanInferenceProvider(
         val resolvedModel = resolveModel(config, token, pin)
 
         // The agent service chooses the settings of its model itself.
-        val request = chatRequest(resolvedModel, prompt, if (agent) null else (snapshot[KEY_TEMPERATURE] as? String)?.let(::parseTemperature))
+        val request = chatRequest(resolvedModel, prompt, if (agent) null else (snapshot[KEY_TEMPERATURE] as? String)?.let(::parseTemperature),
+            thinking = agent || snapshot[KEY_THINKING] != false)
 
         if (agent) {
             request.put("capabilities", capabilities)
@@ -364,6 +378,7 @@ internal class LanInferenceProvider(
         const val KEY_TOKEN = "encrypted-token"
         const val KEY_PIN = "certificate-sha256"
         const val KEY_TEMPERATURE = "temperature"
+        const val KEY_THINKING = "thinking"
         const val AUTO_MODEL = "auto"
     }
 }

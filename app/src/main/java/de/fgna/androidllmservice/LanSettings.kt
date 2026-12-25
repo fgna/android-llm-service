@@ -2,14 +2,17 @@ package de.fgna.androidllmservice
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -18,7 +21,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -66,6 +71,7 @@ internal class LanEndpointSession(
         val result = runCatching {
             provider.configure(state.url.value.trim(), state.model.value.trim(), state.token.value.trim(), state.fingerprint.value.trim(), confirmCertificateChange)
             provider.temperature = parseTemperature(state.temperature.value)
+            provider.thinking = state.thinking.value
         }
         if (result.isSuccess) {
             state.url.value = provider.savedBaseUrl()
@@ -162,6 +168,17 @@ internal fun LanSettings(provider: LanEndpointProvider, state: LanProviderState,
             supportingText = { Text(tr("Niedrig: gleichmäßiger, hoch: freier. Leer: Einstellung des Servers. Gilt nicht für Agenten.",
                 "Low: more consistent, high: more varied. Empty: the server's setting. Does not apply to agents.")) },
         )
+        Row(
+            modifier = Modifier.fillMaxWidth().toggleable(state.thinking.value, role = Role.Switch) { state.thinking.value = it }.padding(vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(tr("Nachdenken", "Thinking"))
+                Hint(tr("Aus: schnellere Antworten, bei schwierigen Fragen oft schlechtere. Gilt nicht für Agenten.",
+                    "Off: faster answers, often weaker on hard questions. Does not apply to agents."))
+            }
+            Switch(checked = state.thinking.value, onCheckedChange = null)
+        }
         Button(enabled = !session.busy.value && state.temperatureValid && url.isNotBlank() && model.isNotBlank() && (token.isNotBlank() || session.tokenSaved.value), onClick = { session.save(); onSaved() }) { Text(tr("Speichern", "Save")) }
         if (session.unsaved && session.ready.value) {
             Text(

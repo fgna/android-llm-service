@@ -8,7 +8,7 @@ import org.json.JSONObject
 internal class ChatStream(private val onToken: (String) -> Unit) {
     private val received = StringBuilder()
     private val answerGuard = RepetitionGuard(received)
-    private val reasoningGuard = RepetitionGuard()
+    private val reasoningGuard = RepetitionGuard(maxChars = RepetitionGuard.MAX_REASONING_CHARS)
     private var complete: String? = null
     var finished = false; private set
 

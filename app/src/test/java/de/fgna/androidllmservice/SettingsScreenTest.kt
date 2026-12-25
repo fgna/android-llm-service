@@ -206,6 +206,7 @@ class SettingsScreenTest {
         private var url = "https://${id}.example/v1"
         private var fingerprint = ""
         override var temperature: Double? = null
+        override var thinking = true
         var fail = false
         var extra = emptyList<String>()
         override suspend fun extraCapabilities() = extra

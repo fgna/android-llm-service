@@ -66,6 +66,8 @@ class ChatStreamTest {
     fun endlessReasoningIsAnError() {
         val failure = read(chunks("reasoning_content", "Wait, let me check again. ".repeat(2_000))).exceptionOrNull() as ProviderException
         assertEquals(ProviderErrorCodes.GENERATION_FAILURE, failure.errorCode)
+        val pondering = (1..4_000).joinToString(" ") { "Or use example $it?" }
+        assertTrue(ChatStream {}.runCatching { chunks("reasoning_content", pondering).lines().forEach(::line) }.exceptionOrNull() is ProviderException)
     }
 
     @Test
