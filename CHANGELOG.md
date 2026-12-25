@@ -24,6 +24,7 @@ The project follows semantic versioning where practical.
 ### Fixed
 
 - Model import ran on the main thread and could freeze the app; it now runs in the background and survives rotation.
+- A server model that repeats itself endlessly is stopped; the answer ends after the first repetition.
 - The loaded model is released after five idle minutes, and requests of terminated clients are cancelled.
 - A failed GPU run no longer repeats already streamed text through the CPU fallback.
 - A client whose callback fails, or missing storage for an image, no longer crashes the service; image requests end with their client.

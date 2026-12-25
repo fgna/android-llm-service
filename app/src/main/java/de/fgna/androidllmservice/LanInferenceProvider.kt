@@ -60,7 +60,7 @@ internal suspend fun readLanResponse(
             ?.bufferedReader(Charsets.UTF_8)
             ?.use { reader ->
                 if (events == null) return@use reader.readText()
-                while (continuation.isActive) events.line(reader.readLine() ?: break)
+                while (continuation.isActive && !events.finished) events.line(reader.readLine() ?: break)
                 if (continuation.isActive) chatResponse(events.result()) else ""
             }
             .orEmpty()
