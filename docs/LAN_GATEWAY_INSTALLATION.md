@@ -145,6 +145,7 @@ Configure the following:
 - Model ID: qwen4-35b-a3b-mtp
 - Bearer token: the gateway token, not the backend key
 - SHA-256 certificate fingerprint: the verified fingerprint from step 1
+- Temperature: empty for the setting of the server; try 0.3 if a model mixes languages
 
 Save, then Test connection. If the certificate changes at the same URL,
 enter the new fingerprint, save and confirm it; the saved token is kept. A new

@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
@@ -18,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import de.fgna.androidllmservice.ui.LlmCompactMeta
@@ -61,11 +63,15 @@ internal class LanEndpointSession(
     }
 
     private fun store(confirmCertificateChange: Boolean) {
-        val result = runCatching { provider.configure(state.url.value.trim(), state.model.value.trim(), state.token.value.trim(), state.fingerprint.value.trim(), confirmCertificateChange) }
+        val result = runCatching {
+            provider.configure(state.url.value.trim(), state.model.value.trim(), state.token.value.trim(), state.fingerprint.value.trim(), confirmCertificateChange)
+            provider.temperature = parseTemperature(state.temperature.value)
+        }
         if (result.isSuccess) {
             state.url.value = provider.savedBaseUrl()
             state.model.value = provider.profile().modelName
             state.fingerprint.value = provider.savedFingerprint()
+            state.temperature.value = provider.temperature?.toString().orEmpty()
             state.token.value = ""
             tokenSaved.value = provider.hasSavedToken()
             state.discovery.value = initialCapabilityDiscovery(provider.profile().ready)
@@ -139,6 +145,7 @@ internal fun LanSettings(provider: LanEndpointProvider, state: LanProviderState,
     var model by state.model
     var fingerprint by state.fingerprint
     var token by state.token
+    var temperature by state.temperature
     val session = remember(provider.id) { LanEndpointSession(provider, state, tr) }
     val scope = rememberCoroutineScope()
     Column {
@@ -147,7 +154,15 @@ internal fun LanSettings(provider: LanEndpointProvider, state: LanProviderState,
         OutlinedTextField(model, { model = it }, modifier = Modifier.fillMaxWidth(), label = { Text(tr("Modell-ID", "Model ID")) }, singleLine = true)
         OutlinedTextField(token, { token = it }, modifier = Modifier.fillMaxWidth(), label = { Text(if (session.tokenSaved.value && token.isEmpty()) "Bearer token · ********" else "Bearer token") }, supportingText = { if (session.tokenSaved.value) Text(tr("Verschlüsselt gespeichert. Leer lassen zum Behalten; bei neuer URL erneut eingeben.", "Saved encrypted. Leave blank to keep; re-enter for a new URL.")) }, singleLine = true, visualTransformation = PasswordVisualTransformation())
         OutlinedTextField(fingerprint, { fingerprint = it }, modifier = Modifier.fillMaxWidth(), label = { Text("SHA-256 certificate fingerprint") }, supportingText = { Text(tr("Optional für private Zertifikate; aus vertrauenswürdiger Quelle übernehmen.", "Optional for private certificates; copy from a trusted source.")) })
-        Button(enabled = !session.busy.value && url.isNotBlank() && model.isNotBlank() && (token.isNotBlank() || session.tokenSaved.value), onClick = { session.save(); onSaved() }) { Text(tr("Speichern", "Save")) }
+        OutlinedTextField(
+            temperature, { temperature = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+            label = { Text(tr("Temperatur (0 bis 2)", "Temperature (0 to 2)")) },
+            isError = !state.temperatureValid,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            supportingText = { Text(tr("Niedrig: gleichmäßiger, hoch: freier. Leer: Einstellung des Servers. Gilt nicht für Agenten.",
+                "Low: more consistent, high: more varied. Empty: the server's setting. Does not apply to agents.")) },
+        )
+        Button(enabled = !session.busy.value && state.temperatureValid && url.isNotBlank() && model.isNotBlank() && (token.isNotBlank() || session.tokenSaved.value), onClick = { session.save(); onSaved() }) { Text(tr("Speichern", "Save")) }
         if (session.unsaved && session.ready.value) {
             Text(
                 tr("Nicht gespeicherte Änderungen. Der Test nutzt nur gespeicherte Einstellungen.", "Unsaved changes. The test only uses saved settings."),

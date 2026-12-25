@@ -92,8 +92,21 @@ internal suspend fun postWithStreamingFallback(stream: ChatStream?, post: suspen
     return if (stream != null && response.status in STREAMING_REFUSED) post(null) else response
 }
 
+/** The body of a chat request. Without a [temperature] the server uses its own. */
+internal fun chatRequest(model: String, prompt: String, temperature: Double?): JSONObject = JSONObject()
+    .put("model", model)
+    .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", prompt)))
+    .apply { if (temperature != null) put("temperature", temperature) }
+
+/** Reads what the owner typed, with a comma or a point; null if it is not a temperature. */
+internal fun parseTemperature(text: String): Double? =
+    text.trim().replace(',', '.').takeIf { Regex("\\d(\\.\\d{1,2})?").matches(it) }?.toDouble()?.takeIf { it <= 2.0 }
+
 internal interface LanEndpointProvider {
     val id: String
+
+    /** How freely a model on this server writes, from 0 to 2; null leaves it to the server. */
+    var temperature: Double?
 
     fun savedBaseUrl(): String
 
@@ -138,6 +151,12 @@ internal class LanInferenceProvider(
             agent = agent,
         )
     }
+
+    override var temperature: Double?
+        get() = (preferences.all[KEY_TEMPERATURE] as? String)?.let(::parseTemperature)
+        set(value) {
+            check(preferences.edit().putString(KEY_TEMPERATURE, value?.toString()).commit()) { "Configuration could not be saved." }
+        }
 
     override fun savedBaseUrl(): String = currentConfig().normalizedBaseUrl
     override fun savedFingerprint(): String = preferences.getString(KEY_PIN, "").orEmpty()
@@ -190,12 +209,8 @@ internal class LanInferenceProvider(
         val pin = snapshot[KEY_PIN] as? String ?: ""
         val resolvedModel = resolveModel(config, token, pin)
 
-        val request = JSONObject()
-            .put("model", resolvedModel)
-            .put(
-                "messages",
-                JSONArray().put(JSONObject().put("role", "user").put("content", prompt)),
-            )
+        // The agent service chooses the settings of its model itself.
+        val request = chatRequest(resolvedModel, prompt, if (agent) null else (snapshot[KEY_TEMPERATURE] as? String)?.let(::parseTemperature))
 
         if (agent) {
             request.put("capabilities", capabilities)
@@ -348,6 +363,7 @@ internal class LanInferenceProvider(
         const val KEY_MODEL = "model"
         const val KEY_TOKEN = "encrypted-token"
         const val KEY_PIN = "certificate-sha256"
+        const val KEY_TEMPERATURE = "temperature"
         const val AUTO_MODEL = "auto"
     }
 }

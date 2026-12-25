@@ -55,4 +55,31 @@ class LanCredentialTest {
         assertNull(state.certificateChange(provider))
         assertEquals("", LanProviderState.forProvider(provider()).token.value)
     }
+
+    @Test
+    fun temperatureIsKeptPerServerAndLeftToTheServerWhenEmpty() {
+        val servers = NetworkServers(context, encrypt = { "encrypted:" + it.reversed() })
+        val other = servers.endpoint(servers.add("Other").id)
+        provider().configure("https://llm.example/v1", "m", token, pinA)
+        val state = LanProviderState.forProvider(provider())
+        state.temperature.value = "0,3"
+        assertTrue(state.differsFromSaved(provider()))
+        LanEndpointSession(provider(), state) { _, english -> english }.save()
+        assertEquals(0.3, provider().temperature!!, 0.0)
+        assertFalse(state.differsFromSaved(provider()))
+        assertEquals("0.3", LanProviderState.forProvider(provider()).temperature.value)
+        assertNull(other.temperature)
+        // A client that sets address and model does not reset it.
+        provider().configure("https://llm.example/v1", "m2", fingerprint = pinA)
+        assertEquals(0.3, chatRequest("m", "Hi", provider().temperature).getDouble("temperature"), 0.0)
+
+        state.temperature.value = "3"
+        assertFalse(state.temperatureValid)
+        state.model.value = "m2"
+        state.temperature.value = ""
+        LanEndpointSession(provider(), state) { _, english -> english }.save()
+        assertNull(provider().temperature)
+        assertFalse(chatRequest("m", "Hi", null).has("temperature"))
+        assertEquals(listOf(0.0, 2.0, null, null, null), listOf("0", "2.0", "2.1", "-1", "warm").map(::parseTemperature))
+    }
 }
