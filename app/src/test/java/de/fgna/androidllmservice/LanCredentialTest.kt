@@ -82,4 +82,20 @@ class LanCredentialTest {
         assertFalse(chatRequest("m", "Hi", null).has("temperature"))
         assertEquals(listOf(0.0, 2.0, null, null, null), listOf("0", "2.0", "2.1", "-1", "warm").map(::parseTemperature))
     }
+
+    @Test
+    fun thinkingCanBeTurnedOffAndIsOnlyMentionedThen() {
+        provider().configure("https://llm.example/v1", "m", token, pinA)
+        assertTrue(provider().thinking)
+        assertFalse(chatRequest("m", "Hi", null, provider().thinking).has("chat_template_kwargs"))
+
+        val state = LanProviderState.forProvider(provider())
+        state.thinking.value = false
+        assertTrue(state.differsFromSaved(provider()))
+        LanEndpointSession(provider(), state) { _, english -> english }.save()
+        assertFalse(provider().thinking)
+        assertFalse(LanProviderState.forProvider(provider()).thinking.value)
+        val request = chatRequest("m", "Hi", null, provider().thinking)
+        assertFalse(request.getJSONObject("chat_template_kwargs").getBoolean("enable_thinking"))
+    }
 }

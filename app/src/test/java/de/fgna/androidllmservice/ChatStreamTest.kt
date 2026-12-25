@@ -50,6 +50,35 @@ class ChatStreamTest {
         """.trimIndent()).answer())
     }
 
+    private fun chunks(key: String, text: String) = text.chunked(7).joinToString("\n") {
+        "data: " + JSONObject().put("choices", org.json.JSONArray().put(JSONObject().put("delta", JSONObject().put(key, it))))
+    }
+
+    @Test
+    fun endlessAnswerIsCutAfterTheFirstRepetition() {
+        val start = "Swedish has two genders. Learn each noun with its article. "
+        val loop = "And practise every day with a friend who speaks it. "
+        assertEquals(start + loop.trim() + ChatStream.CUT_OFF, read(chunks("content", start + loop.repeat(2_000))).answer())
+        assertTrue(tokens.sumOf { it.length } < 3_000)
+    }
+
+    @Test
+    fun endlessReasoningIsAnError() {
+        val failure = read(chunks("reasoning_content", "Wait, let me check again. ".repeat(2_000))).exceptionOrNull() as ProviderException
+        assertEquals(ProviderErrorCodes.GENERATION_FAILURE, failure.errorCode)
+        val pondering = (1..4_000).joinToString(" ") { "Or use example $it?" }
+        assertTrue(ChatStream {}.runCatching { chunks("reasoning_content", pondering).lines().forEach(::line) }.exceptionOrNull() is ProviderException)
+    }
+
+    @Test
+    fun longAnswersWithSimilarLinesAreNotCut() {
+        val table = "| Month | Task |\n|---|---|\n" + (1..900).joinToString("\n") { "| Week $it | water the garden |" } + "\n" + "-".repeat(500)
+        val end = "\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}"
+        assertEquals(table, read(chunks("content", table) + end).answer())
+        val numbered = (1..9_000).joinToString(" ") { "Step $it of many." }
+        assertTrue(read(chunks("content", numbered)).answer().length <= RepetitionGuard.MAX_CHARS + ChatStream.CUT_OFF.length)
+    }
+
     @Test
     fun truncatedStreamIsANetworkFailure() {
         val failure = read("""data: {"choices":[{"delta":{"content":"Half"}}]}""").exceptionOrNull()

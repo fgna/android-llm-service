@@ -12,7 +12,7 @@ The project follows semantic versioning where practical.
 - Several named agents, also on the same server. Profiles tell clients their type and server, and capabilities can be read per agent (Binder API version 4, #59).
 - Several named servers, each with its own address, token and certificate. Clients see each offered server as its own profile; the existing LAN and agent settings are kept (#58).
 - Imported models can be renamed and removed individually. The list shows size, load state and GPU or CPU, and warns before loading if memory is short (#60).
-- A temperature per server; empty leaves it to the server.
+- A temperature per server; empty leaves it to the server. Thinking can be turned off per server.
 - Streaming generation over Binder and API version detection (`getApiVersion`). All existing AIDL methods are unchanged.
 - Streamed answers from your own server and the agent service, with a fallback for servers without streaming (Binder API version 3).
 - Recommended models with size, license and download link; the app itself downloads nothing.
@@ -24,6 +24,7 @@ The project follows semantic versioning where practical.
 ### Fixed
 
 - Model import ran on the main thread and could freeze the app; it now runs in the background and survives rotation.
+- A server model that repeats itself endlessly is stopped; the answer ends after the first repetition.
 - The loaded model is released after five idle minutes, and requests of terminated clients are cancelled.
 - A failed GPU run no longer repeats already streamed text through the CPU fallback.
 - A client whose callback fails, or missing storage for an image, no longer crashes the service; image requests end with their client.

@@ -31,13 +31,15 @@ internal class LanProviderState(
     val token: MutableState<String>,
     val discovery: MutableState<CapabilityDiscovery>,
     val temperature: MutableState<String> = mutableStateOf(""),
+    val thinking: MutableState<Boolean> = mutableStateOf(true),
 ) {
     /** True while the form differs from what a connection test or a client request would use. */
     fun differsFromSaved(provider: LanEndpointProvider): Boolean =
         normalizeEndpoint(url.value) != normalizeEndpoint(provider.savedBaseUrl()) ||
             model.value.trim() != provider.profile().modelName ||
             comparableFingerprint(fingerprint.value) != comparableFingerprint(provider.savedFingerprint()) ||
-            token.value.isNotEmpty() || !temperatureValid || parseTemperature(temperature.value) != provider.temperature
+            token.value.isNotEmpty() || !temperatureValid || parseTemperature(temperature.value) != provider.temperature ||
+            thinking.value != provider.thinking
 
     val temperatureValid: Boolean get() = temperature.value.isBlank() || parseTemperature(temperature.value) != null
 
@@ -57,7 +59,7 @@ internal class LanProviderState(
                 modelName = profile.modelName,
                 fingerprint = provider.savedFingerprint(),
                 ready = profile.ready,
-            ).apply { temperature.value = provider.temperature?.toString().orEmpty() }
+            ).apply { temperature.value = provider.temperature?.toString().orEmpty(); thinking.value = provider.thinking }
         }
 
         fun forSavedValues(baseUrl: String, modelName: String, fingerprint: String, ready: Boolean) = LanProviderState(

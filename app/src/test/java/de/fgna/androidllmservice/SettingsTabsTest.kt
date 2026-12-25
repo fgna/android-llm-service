@@ -281,6 +281,7 @@ internal class FakeLanEndpoint(
     override val id: String = ProviderIds.LAN,
 ) : LanEndpointProvider {
     override var temperature: Double? = null
+    override var thinking = true
     override fun savedBaseUrl(): String = store.baseUrl
     override fun savedFingerprint(): String = store.fingerprint
     override fun hasSavedToken(): Boolean = store.token != null
