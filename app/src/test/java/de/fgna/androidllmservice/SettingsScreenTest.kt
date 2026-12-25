@@ -205,6 +205,7 @@ class SettingsScreenTest {
     private class Endpoint(override val id: String, private var model: String) : LanEndpointProvider {
         private var url = "https://${id}.example/v1"
         private var fingerprint = ""
+        override var temperature: Double? = null
         var fail = false
         var extra = emptyList<String>()
         override suspend fun extraCapabilities() = extra
