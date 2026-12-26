@@ -36,6 +36,8 @@ internal data class ProviderProfile(
     /** Name of the server that receives the prompts; empty for the on-device model. */
     val server: String = "",
     val agent: Boolean = false,
+    /** Whether the model may reason before it answers; null if a request cannot choose. */
+    val thinking: Boolean? = null,
 )
 
 internal object ProviderErrorCodes {

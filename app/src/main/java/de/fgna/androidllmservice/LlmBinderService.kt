@@ -21,6 +21,14 @@ internal fun copyBounded(input: java.io.InputStream, output: java.io.OutputStrea
     }
 }
 
+/** What a client may choose for one request; null keeps the owner's setting. */
+internal data class RequestOptions(val thinking: Boolean? = null)
+
+/** Unknown options are ignored, so that newer clients keep working. */
+internal fun requestOptions(json: String?): RequestOptions =
+    if (json == null) RequestOptions()
+    else org.json.JSONObject(json).let { RequestOptions(if (it.has("thinking")) it.get("thinking") as Boolean else null) }
+
 class LlmBinderService : Service() {
     private val modelStore by lazy { ModelStore(this) }
     private val providers by lazy { ProviderRegistry(this, modelStore) }
@@ -88,16 +96,28 @@ class LlmBinderService : Service() {
         override fun getModelsJson(): String = providers.modelsJson()
 
         override fun generateStreaming(requestId: String?, profileId: String?, modelId: String?,
-            prompt: String?, callback: ILlmStreamCallback?) {
+            prompt: String?, callback: ILlmStreamCallback?) =
+            generateStreamingWithOptions(requestId, profileId, modelId, prompt, null, callback)
+
+        override fun generateStreamingWithOptions(requestId: String?, profileId: String?, modelId: String?,
+            prompt: String?, optionsJson: String?, callback: ILlmStreamCallback?) {
             if (callback == null) return
             val callbacks = callbacks(callback)
+            val options = runCatching { requestOptions(optionsJson) }.getOrElse {
+                callbacks.onError("INVALID_REQUEST", "Invalid request options")
+                return
+            }
             if (!modelId.isNullOrBlank() && profileId != ProviderIds.ON_DEVICE) {
                 callbacks.onError("INVALID_REQUEST", "A model can only be selected for the on-device profile.")
                 return
             }
             val onToken = tokens(callback)
             requests.start(BinderRequests.Request(Binder.getCallingUid(), requestId, profileId, prompt, callbacks) {
-                if (this is OnDeviceInferenceProvider) generateStreaming(modelId, it, onToken) else generateStreaming(it, onToken)
+                when (this) {
+                    is OnDeviceInferenceProvider -> generateStreaming(modelId, it, onToken)
+                    is LanInferenceProvider -> generateStreaming(it, options.thinking, onToken)
+                    else -> generateStreaming(it, onToken)
+                }
             })
         }
 
@@ -189,7 +209,7 @@ class LlmBinderService : Service() {
     private fun canUseNetworkProvider(uid: Int): Boolean = networkGrant.allows(uid)
 
     private companion object {
-        const val API_VERSION = 4
+        const val API_VERSION = 5
         const val MAX_IMAGE_BYTES = 32L * 1024 * 1024
     }
 }

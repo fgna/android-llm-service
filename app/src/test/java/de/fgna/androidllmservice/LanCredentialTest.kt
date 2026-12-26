@@ -98,4 +98,11 @@ class LanCredentialTest {
         val request = chatRequest("m", "Hi", null, provider().thinking)
         assertFalse(request.getJSONObject("chat_template_kwargs").getBoolean("enable_thinking"))
     }
+
+    @Test
+    fun oneRequestCanOverrideTheOwnersThinkingSetting() {
+        fun sent(thinking: Boolean, owner: Boolean) = chatRequest("m", "Hi", null, thinking, owner)
+            .optJSONObject("chat_template_kwargs")?.getBoolean("enable_thinking")
+        assertEquals(listOf(null, false, true, false), listOf(sent(true, true), sent(false, true), sent(true, false), sent(false, false)))
+    }
 }

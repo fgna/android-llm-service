@@ -93,14 +93,16 @@ internal suspend fun postWithStreamingFallback(stream: ChatStream?, post: suspen
 }
 
 /**
- * The body of a chat request. Without a [temperature] the server uses its own. Turning [thinking] off uses the
- * field that llama.cpp, vLLM and SGLang pass on to the model; it is left out otherwise, as some servers refuse it.
+ * The body of a chat request. Without a [temperature] the server uses its own. [thinking] uses the field that
+ * llama.cpp, vLLM and SGLang pass on to the model. Some servers refuse it, so it is only sent to turn thinking off,
+ * or on if the owner turned it off ([thinkingByDefault]).
  */
-internal fun chatRequest(model: String, prompt: String, temperature: Double?, thinking: Boolean = true): JSONObject = JSONObject()
+internal fun chatRequest(model: String, prompt: String, temperature: Double?, thinking: Boolean = true,
+    thinkingByDefault: Boolean = true): JSONObject = JSONObject()
     .put("model", model)
     .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", prompt)))
     .apply { if (temperature != null) put("temperature", temperature) }
-    .apply { if (!thinking) put("chat_template_kwargs", JSONObject().put("enable_thinking", false)) }
+    .apply { if (!thinking || !thinkingByDefault) put("chat_template_kwargs", JSONObject().put("enable_thinking", thinking)) }
 
 /** Reads what the owner typed, with a comma or a point; null if it is not a temperature. */
 internal fun parseTemperature(text: String): Double? =
@@ -156,6 +158,7 @@ internal class LanInferenceProvider(
             supportsImage = false,
             server = server,
             agent = agent,
+            thinking = if (agent) null else thinking,
         )
     }
 
@@ -200,13 +203,18 @@ internal class LanInferenceProvider(
     override suspend fun generate(prompt: String): GenerationResult = generateWithCapabilities(prompt, JSONArray())
 
     override suspend fun generateStreaming(prompt: String, onToken: (String) -> Unit): GenerationResult =
-        generateWithCapabilities(prompt, JSONArray(), onToken = onToken)
+        generateStreaming(prompt, null, onToken)
+
+    /** [thinking] overrides the owner's setting for this request. */
+    suspend fun generateStreaming(prompt: String, thinking: Boolean?, onToken: (String) -> Unit): GenerationResult =
+        generateWithCapabilities(prompt, JSONArray(), onToken = onToken, thinking = thinking)
 
     suspend fun generateWithCapabilities(
         prompt: String,
         capabilities: JSONArray,
         publicQuery: String? = null,
         onToken: ((String) -> Unit)? = null,
+        thinking: Boolean? = null,
     ): GenerationResult = withContext(Dispatchers.IO) {
         try {
             val snapshot = preferences.all
@@ -223,8 +231,9 @@ internal class LanInferenceProvider(
         val resolvedModel = resolveModel(config, token, pin)
 
         // The agent service chooses the settings of its model itself.
+        val thinkingByDefault = snapshot[KEY_THINKING] != false
         val request = chatRequest(resolvedModel, prompt, if (agent) null else (snapshot[KEY_TEMPERATURE] as? String)?.let(::parseTemperature),
-            thinking = agent || snapshot[KEY_THINKING] != false)
+            thinking = agent || thinking ?: thinkingByDefault, thinkingByDefault = agent || thinkingByDefault)
 
         if (agent) {
             request.put("capabilities", capabilities)

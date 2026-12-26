@@ -42,7 +42,8 @@ internal class ProviderRegistry(context: Context, private val modelStore: ModelS
                     .put("supportsText", profile.supportsText)
                     .put("supportsImage", profile.supportsImage)
                     .put("type", if (profile.agent) "agent" else "model")
-                    .put("server", profile.server),
+                    .put("server", profile.server)
+                    .apply { if (profile.thinking != null) put("thinking", profile.thinking) },
             )
         }
         return array.toString()
