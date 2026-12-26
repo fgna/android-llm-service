@@ -150,7 +150,7 @@ Configure the following:
 Tap Save and test. If the certificate changes at the same URL,
 enter the new fingerprint, save and confirm it; the saved token is kept. A new
 URL always needs the token again. The example certificate expires after 365 days. Grant LocalChat
-network access explicitly. Open LocalChat settings and select the profile
+network access explicitly. In LocalChat, tap the title and select the profile
 with the name of the server.
 Send synthetic messages and restart the app to verify history and selection.
 A missing fingerprint causes TLS rejection with a self-signed certificate.
