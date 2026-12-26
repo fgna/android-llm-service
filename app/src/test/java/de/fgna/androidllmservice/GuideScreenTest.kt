@@ -6,10 +6,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -38,17 +36,18 @@ class GuideScreenTest {
                 }
             }
         }
-        listOf("Modell hinzufügen", "Aktivieren", "Lokal ausführen", "API aktivieren").forEach { compose.onNodeWithText(it).assertExists() }
-        listOf("Umbenennen", "Entfernen").forEach { compose.onAllNodesWithText(it).assertCountEquals(models.size) }
-        compose.onNodeWithText("Remote").performClick()
-        listOf("Speichern", "Verbindung testen", "Server hinzufügen", "Apps als Modell anbieten", "LocalChat erlauben").forEach { compose.onNodeWithText(it).assertExists() }
+        fun exist(vararg labels: String) = labels.forEach { compose.onNodeWithText(it).assertExists() }
+        exist("Empfohlene Modelle", "Modell hinzufügen", "Für andere Programme öffnen", "Agenten")
+        compose.onNodeWithText("Server").performClick()
+        compose.onNodeWithText("Erweitert").performScrollTo().performClick()
+        exist("Speichern und testen", "Bilder", "Nachdenken", "Modell", "In Apps anzeigen", "Netzwerkzugriff für LocalChat")
 
         compose.onNodeWithText("Hilfe").performClick()
-        compose.onNodeWithText("Tippe auf „Modell auswählen“", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("Mehrere Modelle").performScrollTo().performClick()
-        compose.onNodeWithText("Tippe auf „Modell hinzufügen“", substring = true).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Tippe auf „Modell auswählen“", substring = true).assertDoesNotExist()
-        compose.onNodeWithText("Mehrere Modelle").performClick()
+        compose.onNodeWithText("Tippe auf „Modell hinzufügen“", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Eigener Server").performScrollTo().performClick()
+        compose.onNodeWithText("Tippe auf „Speichern und testen“.", substring = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Tippe auf „Modell hinzufügen“", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Eigener Server").performClick()
+        compose.onNodeWithText("Tippe auf „Speichern und testen“.", substring = true).assertDoesNotExist()
     }
 }

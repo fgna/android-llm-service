@@ -41,7 +41,12 @@ class SettingsScreenTest {
     private fun edit(label: String, value: String) {
         field(label).performScrollTo().performTextReplacement(value)
     }
-    private fun modelField() = field(tr("Modell-ID", "Model ID"))
+    private fun modelField() = field(tr("Modell", "Model"))
+    private fun choose(name: String, option: String) {
+        compose.onNodeWithContentDescription(tr("Optionen für $name", "Options for $name")).performScrollTo().performClick()
+        compose.onNodeWithText(option).performClick()
+    }
+    private fun advanced() = click(tr("Erweitert", "Advanced"))
     private fun click(label: String) {
         compose.onNodeWithText(label).performScrollTo().performClick()
     }
@@ -50,57 +55,58 @@ class SettingsScreenTest {
     fun navigationRetainsSeparateDraftsAndRestorationDropsUnsavedCredentials() {
         val restoration = StateRestorationTester(compose)
         render(restoration)
-        tab("Remote")
-        edit("HTTPS URL", "https://remote-draft.example/v1")
-        edit(tr("Modell-ID", "Model ID"), "remote-draft")
-        edit("Bearer token · ********", "synthetic-remote-draft")
-        edit("SHA-256 certificate fingerprint", "remote-fingerprint")
-        compose.onNodeWithText(tr("Verbindung testen", "Test connection")).performScrollTo().assertIsNotEnabled()
+        tab(tr("Server", "Servers"))
+        click("lan") // Servers that work are closed at first.
+        edit(tr("Adresse", "Address"), "https://remote-draft.example/v1")
+        edit(tr("Modell", "Model"), "remote-draft")
+        edit(tr("Token (gespeichert)", "Token (saved)"), "synthetic-remote-draft")
+        advanced()
+        edit(tr("Zertifikat-Fingerabdruck (SHA-256)", "Certificate fingerprint (SHA-256)"), "remote-fingerprint")
+        compose.onNodeWithText(tr("Verbindung testen", "Test connection")).assertDoesNotExist() // Only saved settings can be tested.
 
         click("agent-server")
         modelField().assertTextContains("server-model")
-        edit(tr("Modell-ID", "Model ID"), "server-saved")
-        click(tr("Speichern", "Save"))
-        edit(tr("Modell-ID", "Model ID"), "server-draft")
-        edit("Bearer token · ********", "synthetic-server-unsaved")
+        edit(tr("Modell", "Model"), "server-saved")
+        click(tr("Speichern und testen", "Save and test"))
+        edit(tr("Modell", "Model"), "server-draft")
+        edit(tr("Token (gespeichert)", "Token (saved)"), "synthetic-server-unsaved")
 
         click("lan")
-        field("HTTPS URL").assertTextContains("https://remote-draft.example/v1")
+        field(tr("Adresse", "Address")).assertTextContains("https://remote-draft.example/v1")
         modelField().assertTextContains("remote-draft")
-        field("SHA-256 certificate fingerprint").assertTextContains("remote-fingerprint")
+        advanced()
+        field(tr("Zertifikat-Fingerabdruck (SHA-256)", "Certificate fingerprint (SHA-256)")).assertTextContains("remote-fingerprint")
         // The password field's displayed length survives navigation, without exposing plaintext.
-        field("Bearer token").assertExists()
-        tab(tr("Auf Gerät", "On-device"))
-        tab("Remote")
+        field("Token").assertExists()
+        tab(tr("Handy", "Phone"))
+        tab(tr("Server", "Servers"))
+        modelField().assertTextContains("remote-draft") // The open server stays open.
         click("agent-server")
         modelField().assertTextContains("server-draft")
-        field("Bearer token").assertExists()
+        field("Token").assertExists()
 
         restoration.emulateSavedInstanceStateRestore()
-        compose.onNodeWithText("Remote").assertIsSelected()
+        compose.onNodeWithText(tr("Server", "Servers")).assertIsSelected()
         click("agent-server")
         modelField().assertTextContains("server-saved")
-        field("Bearer token · ********").assertExists()
+        field(tr("Token (gespeichert)", "Token (saved)")).assertExists()
         click("lan")
         modelField().assertTextContains("remote-model")
-        field("HTTPS URL").assertTextContains("https://lan.example/v1")
-        field("Bearer token · ********").assertExists()
+        field(tr("Adresse", "Address")).assertTextContains("https://lan.example/v1")
+        field(tr("Token (gespeichert)", "Token (saved)")).assertExists()
     }
 
     @Test
     fun connectionAndSaveUpdateVisibleCapabilities() {
         val restoration = StateRestorationTester(compose)
         render(restoration)
-        tab("Agents")
-        val untested = tr(
-            "Noch nicht erkannt. Teste die Verbindung, um Fähigkeiten zu erkennen.",
-            "Not discovered yet. Test the connection to discover capabilities.",
-        )
-        compose.onNodeWithText(untested).performScrollTo().assertIsDisplayed()
+        tab(tr("Agenten", "Agents"))
+        click("Helper")
+        val known = tr("Fähigkeiten", "Capabilities")
+        compose.onNodeWithText(known, substring = true).assertDoesNotExist()
         agents.fail = true
         click(tr("Verbindung testen", "Test connection"))
-        compose.onNodeWithText(tr("Fähigkeitserkennung fehlgeschlagen: Network timeout",
-            "Capability discovery failed: Network timeout")).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(tr("Keine Verbindung: Zeitüberschreitung", "No connection: Network timeout")).performScrollTo().assertIsDisplayed()
         agents.fail = false
         click(tr("Verbindung testen", "Test connection"))
         compose.onNodeWithText(tr("Fähigkeiten: text", "Capabilities: text")).performScrollTo().assertIsDisplayed()
@@ -108,22 +114,27 @@ class SettingsScreenTest {
         click(tr("Verbindung testen", "Test connection"))
         compose.onNodeWithText(tr("Fähigkeiten: text, github, web", "Capabilities: text, github, web")).performScrollTo().assertIsDisplayed()
         click("lan") // Another server may offer something else.
-        compose.onNodeWithText(untested).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText(tr("Fähigkeiten: text", "Capabilities: text"), substring = true).assertDoesNotExist()
+        compose.onNodeWithText(known, substring = true).assertDoesNotExist()
     }
 
     @Test
     fun changedCertificateKeepsSavedTokenOnlyAfterConfirmation() {
         render(StateRestorationTester(compose))
         val fingerprint = "ab".repeat(32)
-        tab("Remote")
-        edit("SHA-256 certificate fingerprint", fingerprint)
-        click(tr("Speichern", "Save"))
+        tab(tr("Server", "Servers"))
+        click("lan")
+        advanced()
+        edit(tr("Zertifikat-Fingerabdruck (SHA-256)", "Certificate fingerprint (SHA-256)"), fingerprint)
+        click(tr("Speichern und testen", "Save and test"))
         compose.onNodeWithText(tr("Abbrechen", "Cancel")).performClick()
         org.junit.Assert.assertEquals("", remote.savedFingerprint())
-        click(tr("Speichern", "Save"))
+        org.junit.Assert.assertEquals(0, remote.tests) // Nothing is tested before it is saved.
+        click(tr("Speichern und testen", "Save and test"))
         compose.onNodeWithText(tr("Bestätigen", "Confirm")).performClick()
         org.junit.Assert.assertEquals(fingerprint, remote.savedFingerprint())
+        compose.waitForIdle()
+        org.junit.Assert.assertEquals(1, remote.tests)
+        compose.onNodeWithText(tr("Verbindung funktioniert", "Connection works")).assertExists()
         compose.onNodeWithText(tr("Verbindung testen", "Test connection")).performScrollTo().assertIsEnabled()
     }
 
@@ -134,26 +145,26 @@ class SettingsScreenTest {
             compose.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextReplacement(value)
         }
         val apply = tr("Übernehmen", "Apply")
-        tab("Remote")
+        tab(tr("Server", "Servers"))
         click(tr("Server hinzufügen", "Add server"))
         enterName("LAN")
         compose.onNodeWithText(tr("Ein anderer Server heißt schon so.", "Another server already has this name.")).assertExists()
         compose.onNodeWithText(apply).assertIsNotEnabled()
         enterName("Office")
         compose.onNodeWithText(apply).performClick()
-        field("HTTPS URL").assertTextContains("https://new.example/v1") // The new server is open.
-        click(tr("Apps als Modell anbieten", "Offer to apps as a model"))
+        field(tr("Adresse", "Address")).assertTextContains("https://new.example/v1") // The new server is open.
+        advanced()
+        click(tr("In Apps anzeigen", "Show in apps"))
         org.junit.Assert.assertFalse(catalog.servers().last().offered)
-        click(tr("Umbenennen", "Rename"))
+        choose("Office", tr("Umbenennen", "Rename"))
         enterName("Home")
         compose.onNodeWithText(apply).performClick()
-        click(tr("Entfernen", "Remove"))
+        choose("Home", tr("Entfernen", "Remove"))
         compose.onNodeWithText(tr("Löschen", "Delete")).performClick()
         compose.onNodeWithText("Home").assertDoesNotExist()
         org.junit.Assert.assertEquals(listOf("lan", "agent-server"), catalog.servers().map { it.id })
-        click("agent-server")
-        compose.onNodeWithText(tr("Entfernen", "Remove")).performScrollTo().assertIsNotEnabled()
-        compose.onNodeWithText(tr("Wird genutzt von: Helper", "Used by: Helper"), substring = true).assertExists()
+        compose.onNodeWithContentDescription(tr("Optionen für agent-server", "Options for agent-server")).performScrollTo().performClick()
+        compose.onNodeWithText(tr("Entfernen (genutzt von Helper)", "Remove (used by Helper)")).assertIsNotEnabled()
     }
 
     @Test
@@ -163,17 +174,17 @@ class SettingsScreenTest {
             compose.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextReplacement(value)
             compose.onNodeWithText(tr("Übernehmen", "Apply")).performClick()
         }
-        tab("Agents")
-        compose.onNodeWithText("Pydantic AI · agent-server").assertExists()
+        tab(tr("Agenten", "Agents"))
+        compose.onNodeWithText(tr("Auf agent-server", "On agent-server")).assertExists()
         click(tr("Agent hinzufügen", "Add agent"))
         enterName("Writer")
-        compose.onNodeWithText("Pydantic AI · " + tr("kein Server gewählt", "no server selected")).assertExists()
+        compose.onNodeWithText(tr("Kein Server gewählt", "No server selected")).assertExists()
         click("lan")
-        compose.onNodeWithText("Pydantic AI · lan").assertExists()
-        click(tr("Agent-ID ändern", "Change agent ID"))
+        compose.onNodeWithText(tr("Auf lan", "On lan")).assertExists()
+        choose("Writer", tr("Agent-ID ändern", "Change agent ID"))
         enterName("writer-agent")
         org.junit.Assert.assertEquals(NetworkAgent("new", "Writer", "lan", "writer-agent"), catalog.agents().last())
-        click(tr("Entfernen", "Remove"))
+        choose("Writer", tr("Entfernen", "Remove"))
         compose.onNodeWithText(tr("Löschen", "Delete")).performClick()
         compose.onNodeWithText("Writer").assertDoesNotExist()
         org.junit.Assert.assertEquals(listOf("agent"), catalog.agents().map { it.id })
@@ -209,6 +220,7 @@ class SettingsScreenTest {
         override var thinking = true
         override var images = false
         var fail = false
+        var tests = 0
         var extra = emptyList<String>()
         override suspend fun extraCapabilities() = extra
 
@@ -224,6 +236,7 @@ class SettingsScreenTest {
             this.fingerprint = fingerprint
         }
         override suspend fun generate(prompt: String): GenerationResult {
+            tests++
             if (fail) throw SocketTimeoutException("synthetic timeout")
             return GenerationResult("OK", 0L, 7L, false, id, model)
         }

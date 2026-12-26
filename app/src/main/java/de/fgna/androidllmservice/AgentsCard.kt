@@ -2,17 +2,15 @@ package de.fgna.androidllmservice
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -24,35 +22,36 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import de.fgna.androidllmservice.ui.LlmSectionLabel
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun AgentsCard(state: NetworkSettingsState, tr: Tr) = TabCard {
+internal fun AgentsCard(state: NetworkSettingsState, tr: Tr) = TabCard(tr("Deine Agenten", "Your agents")) {
     var adding by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<NetworkAgent?>(null) }
     var changingId by remember { mutableStateOf<NetworkAgent?>(null) }
     var removing by remember { mutableStateOf<NetworkAgent?>(null) }
 
-    LlmSectionLabel(tr("Agenten", "Agents"))
-    Hint(tr("Jeder Agent läuft auf einem deiner Server aus dem Tab „Remote“ und erscheint in LocalChat als eigenes Profil. Unterstützt werden Agenten mit Pydantic AI.",
-        "Each agent runs on one of your servers from the Remote tab and appears in LocalChat as its own profile. Pydantic AI agents are supported."))
-    state.agents.forEach { agent ->
+    state.agents.forEachIndexed { index, agent ->
         key(agent.id) {
             val open = state.openAgentId == agent.id
-            EntryHeader(open, tr, onClick = { state.openAgentId = if (open) null else agent.id }) {
-                val server = state.servers.firstOrNull { it.id == agent.serverId }?.name ?: tr("kein Server gewählt", "no server selected")
+            if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            EntryHeader(open, tr, onClick = { state.openAgentId = if (open) null else agent.id }, options = {
+                OptionsMenu(agent.name, tr, options = listOf(
+                    Option(tr("Umbenennen", "Rename")) { renaming = agent },
+                    Option(tr("Agent-ID ändern", "Change agent ID")) { changingId = agent },
+                    Option(tr("Entfernen", "Remove")) { removing = agent },
+                ))
+            }) {
+                val server = state.servers.firstOrNull { it.id == agent.serverId }?.name
                 Column {
                     Text(agent.name, style = MaterialTheme.typography.titleMedium)
-                    Hint("Pydantic AI · $server")
+                    Hint(server?.let { tr("Auf $it", "On $it") } ?: tr("Kein Server gewählt", "No server selected"))
                 }
             }
-            if (open) {
-                AgentDetails(state, agent, tr, onRename = { renaming = agent }, onChangeId = { changingId = agent }, onRemove = { removing = agent })
-            }
+            if (open) AgentDetails(state, agent, tr)
         }
     }
-    OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = { adding = true }) { Text(tr("Agent hinzufügen", "Add agent")) }
+    SecondaryButton(tr("Agent hinzufügen", "Add agent"), Modifier.fillMaxWidth()) { adding = true }
 
     fun takenText(name: String, id: String?) =
         if (NetworkServers.isNameFree(name, state.agents.filterNot { it.id == id }.map { it.name })) null
@@ -77,8 +76,7 @@ internal fun AgentsCard(state: NetworkSettingsState, tr: Tr) = TabCard {
     }
     removing?.let { agent ->
         DeleteDialog(tr("Agent entfernen?", "Remove agent?"),
-            tr("„${agent.name}“ verschwindet aus dieser App und aus LocalChat. Der Server und seine Zugangsdaten bleiben erhalten.",
-                "“${agent.name}” disappears from this app and from LocalChat. The server and its credentials are kept."),
+            tr("„${agent.name}“ verschwindet auch aus LocalChat. Der Server bleibt.", "“${agent.name}” also disappears from LocalChat. The server is kept."),
             tr, { removing = null }) {
             removing = null
             state.removeAgent(agent)
@@ -87,37 +85,27 @@ internal fun AgentsCard(state: NetworkSettingsState, tr: Tr) = TabCard {
 }
 
 @Composable
-private fun AgentDetails(state: NetworkSettingsState, agent: NetworkAgent, tr: Tr, onRename: () -> Unit, onChangeId: () -> Unit, onRemove: () -> Unit) {
+private fun AgentDetails(state: NetworkSettingsState, agent: NetworkAgent, tr: Tr) {
     val agentState = state.agentState(agent)
     val session = remember(agentState) { LanEndpointSession(state.agentEndpoint(agent), agentState, tr) }
     val scope = rememberCoroutineScope()
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(tr("Läuft auf", "Runs on"))
         state.servers.forEach { server ->
             val selected = server.id == agent.serverId
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .selectable(selected, enabled = !session.busy.value, role = Role.RadioButton) { state.updateAgent(agent.copy(serverId = server.id)) }
-                    .padding(vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .selectable(selected, enabled = !session.busy.value, role = Role.RadioButton) { state.updateAgent(agent.copy(serverId = server.id)) },
+                Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
             ) {
                 RadioButton(selected = selected, onClick = null)
-                ServerSummary(state, server, tr)
+                Text(server.name, style = MaterialTheme.typography.bodyLarge)
             }
         }
-        if (state.servers.isEmpty()) Hint(tr("Noch kein Server vorhanden. Lege ihn im Tab „Remote“ an.", "No server yet. Add it on the Remote tab."))
-        Hint(tr("Agent-ID", "Agent ID") + ": " + agent.model)
-        Button(enabled = session.ready.value && !session.busy.value, onClick = { scope.launch { session.runConnectionTest() } }) {
+        if (state.servers.isEmpty()) Hint(tr("Füge zuerst einen Server hinzu.", "Add a server first."))
+        Button({ scope.launch { session.runConnectionTest() } }, Modifier.fillMaxWidth(), enabled = session.ready.value && !session.busy.value) {
             Text(tr("Verbindung testen", "Test connection"))
         }
-        if (session.status.value.isNotBlank()) Text(session.status.value)
-        AgentCapabilities(agentState, tr)
-        FlowRow {
-            TextButton(onClick = onRename) { Text(tr("Umbenennen", "Rename")) }
-            TextButton(onClick = onChangeId) { Text(tr("Agent-ID ändern", "Change agent ID")) }
-            TextButton(onClick = onRemove) { Text(tr("Entfernen", "Remove")) }
-        }
+        if (session.status.value.isNotEmpty()) Hint(session.status.value, error = session.failed.value)
+        if (!session.failed.value) capabilityText(agentState.discovery.value, tr)?.let { Hint(it, error = agentState.discovery.value is CapabilityDiscovery.Failed) }
     }
 }

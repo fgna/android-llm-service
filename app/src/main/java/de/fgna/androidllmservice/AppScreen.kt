@@ -1,9 +1,9 @@
 package de.fgna.androidllmservice
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -11,27 +11,24 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
-import de.fgna.androidllmservice.ui.LlmContextStrip
-import de.fgna.androidllmservice.ui.LlmHairlineSurface
-import de.fgna.androidllmservice.ui.LlmIndicatorState
-import de.fgna.androidllmservice.ui.LlmSectionLabel
 
 @Composable
 internal fun AppScreen(
@@ -48,25 +45,13 @@ internal fun AppScreen(
     var selectedTabId by rememberSaveable { mutableStateOf(SettingsTab.ON_DEVICE.id) }
     val selectedTab = SettingsTabs.byId(selectedTabId)
     val network = remember(servers) { NetworkSettingsState(servers) }
+    BackHandler(enabled = showHelp) { showHelp = false }
 
-    val headerState = when {
-        onDevice.failed -> LlmIndicatorState.Warning
-        !onDevice.busy && onDevice.current != null -> LlmIndicatorState.Positive
-        else -> LlmIndicatorState.Neutral
-    }
-    val headerLabel = when {
-        onDevice.failed -> tr("Fehler", "Error")
-        onDevice.busy -> onDevice.status(::tr)
-        onDevice.current != null -> tr("Modell bereit", "Model ready")
-        else -> tr("Kein Modell", "No model")
-    }
-
-    val onToggleNetworkGrant: () -> Unit = {
-        if (networkGranted) {
+    fun setNetworkGrant(granted: Boolean) {
+        if (granted) grantError = !networkGrant.grant()
+        else {
             networkGrant.revoke()
             grantError = false
-        } else {
-            grantError = !networkGrant.grant()
         }
         networkGranted = networkGrant.isGranted()
     }
@@ -74,66 +59,40 @@ internal fun AppScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            Surface(modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface) {
-                Column(modifier = Modifier.statusBarsPadding()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 9.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text("Android LLM Service", style = MaterialTheme.typography.titleLarge)
-                            LlmContextStrip(headerLabel, state = headerState)
-                        }
-                        Spacer(modifier = Modifier.weight(1f))
-                        OutlinedButton(onClick = { showHelp = !showHelp }) {
+            Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface) {
+                Column(Modifier.statusBarsPadding()) {
+                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (showHelp) tr("Hilfe", "Help") else "Android LLM Service", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
+                        TextButton(onClick = { showHelp = !showHelp }) {
                             Text(if (showHelp) tr("Zurück", "Back") else tr("Hilfe", "Help"))
                         }
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    if (!showHelp) TabRow(SettingsTabs.all.indexOf(selectedTab), containerColor = MaterialTheme.colorScheme.surface) {
+                        SettingsTabs.all.forEach { tab ->
+                            Tab(
+                                selected = tab == selectedTab,
+                                onClick = { selectedTabId = tab.id },
+                                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                text = { Text(tab.title(isGerman)) },
+                            )
+                        }
+                    }
                 }
             }
         },
     ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .imePadding(),
-        ) {
-            TabRow(selectedTabIndex = SettingsTabs.all.indexOf(selectedTab)) {
-                SettingsTabs.all.forEach { tab ->
-                    Tab(
-                        selected = tab == selectedTab,
-                        onClick = {
-                            selectedTabId = tab.id
-                            showHelp = false
-                        },
-                        text = { Text(tab.title(isGerman)) },
-                    )
-                }
-            }
+        // Each page starts at its top.
+        key(selectedTab, showHelp) {
             Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                Modifier.fillMaxSize().padding(innerPadding).imePadding().verticalScroll(rememberScrollState()).padding(12.dp),
+                Arrangement.spacedBy(12.dp),
             ) {
-                if (showHelp) {
-                    GuideScreen(::tr)
-                } else {
-                    when (selectedTab) {
-                        SettingsTab.ON_DEVICE -> OnDeviceTab(onDevice, ::tr)
-
-                        SettingsTab.REMOTE -> {
-                            ServersCard(network, ::tr)
-                            NetworkAccessCard(networkGranted, grantError, onToggleNetworkGrant, ::tr)
-                        }
-
-                        SettingsTab.AGENTS -> {
-                            AgentsCard(network, ::tr)
-                            NetworkAccessCard(networkGranted, grantError, onToggleNetworkGrant, ::tr)
-                        }
+                when {
+                    showHelp -> GuideScreen(::tr)
+                    selectedTab == SettingsTab.ON_DEVICE -> OnDeviceTab(onDevice, ::tr)
+                    else -> {
+                        NetworkAccessCard(networkGranted, grantError, ::setNetworkGrant, ::tr)
+                        if (selectedTab == SettingsTab.REMOTE) ServersCard(network, ::tr) else AgentsCard(network, ::tr)
                     }
                 }
             }
@@ -142,20 +101,8 @@ internal fun AppScreen(
 }
 
 @Composable
-private fun NetworkAccessCard(
-    networkGranted: Boolean,
-    grantError: Boolean,
-    onToggle: () -> Unit,
-    tr: (String, String) -> String,
-) {
-    LlmHairlineSurface(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            LlmSectionLabel(tr("Netzwerkzugriff", "Network access"))
-            Text(tr("LocalChat darf Prompts an die konfigurierten Netzwerkserver senden.", "LocalChat may send prompts to the configured network servers."))
-            OutlinedButton(onClick = onToggle) {
-                Text(if (networkGranted) tr("LocalChat sperren", "Revoke LocalChat") else tr("LocalChat erlauben", "Allow LocalChat"))
-            }
-            if (grantError) Text(tr("LocalChat nicht installiert oder Signatur nicht verfügbar.", "LocalChat not installed or signing identity unavailable."))
-        }
-    }
+private fun NetworkAccessCard(granted: Boolean, failed: Boolean, onChange: (Boolean) -> Unit, tr: Tr) = TabCard {
+    SwitchRow(tr("Netzwerkzugriff für LocalChat", "Network access for LocalChat"), granted,
+        tr("Erlaubt das Senden an deine Server.", "Allows sending to your servers."), onChange)
+    if (failed) Hint(tr("LocalChat ist nicht installiert.", "LocalChat is not installed."), error = true)
 }

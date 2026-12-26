@@ -44,7 +44,8 @@ The project follows semantic versioning where practical.
 
 ### Changed
 
-- The management UI settings are organized into three top-level tabs: On-device (model and runtime management), Remote (direct LAN model endpoint with model, bearer token, TLS fingerprint and connection test) and Agents (Pydantic AI endpoint, credentials and connection test).
+- A tidier screen with less text: the tabs are Phone, Servers and Agents, tapping a model uses it, and rare options are behind a menu or Advanced.
+- One button saves a server and tests it. Common connection errors are shown in German, too.
 - Agent endpoint capabilities are discovered by the connection test and shown with explicit undiscovered and failure states; unsaved endpoint drafts are kept per provider while switching tabs and bearer tokens stay in memory only.
 - Saved network settings, the LocalChat network grant and the Binder/AIDL contract are unchanged. Capability activation per conversation remains in LocalChat.
 

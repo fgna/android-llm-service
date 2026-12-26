@@ -20,7 +20,7 @@ The baseline is intentionally focused: imported `.litertlm` models, local infere
 - Exposes image-assisted generation over Binder/AIDL using a `ParcelFileDescriptor`, on the phone and with servers whose model understands pictures.
 - Lets multiple independently signed client apps share the same service-owned runtime and model registration.
 - Uses an explicit Android permission as the client opt-in and access boundary.
-- Provides a tabbed management UI: On-device (model selection, diagnostics and direct prompt testing), Remote (several named servers, each with its own address, token, TLS fingerprint, optional temperature, switches for thinking and pictures, and connection test) and Agents (several named Pydantic AI agents, each with the server it runs on). Endpoint capabilities are discovered by the connection test and shown with explicit undiscovered and failure states; unsaved endpoint drafts are kept while switching tabs. Capability activation per conversation stays in the client app (LocalChat).
+- Provides a tabbed management UI: Phone (models, a question to try them and the local HTTP API), Servers (several named servers, each with its own address, token, TLS fingerprint, optional temperature, switches for thinking and pictures, and connection test) and Agents (several named Pydantic AI agents, each with the server it runs on). Endpoint capabilities are discovered by the connection test and shown with explicit undiscovered and failure states; unsaved endpoint drafts are kept while switching tabs. Capability activation per conversation stays in the client app (LocalChat).
 
 ## Architecture
 
