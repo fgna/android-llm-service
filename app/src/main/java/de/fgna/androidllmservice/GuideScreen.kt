@@ -43,8 +43,8 @@ internal fun guideTopics(tr: Tr): List<GuideTopic> = listOf(
             tr("Schalte „Bilder“ nur ein, wenn das Modell Bilder versteht. Der Test prüft es.",
                 "Turn on Pictures only if the model understands them. The test checks it."),
             tr("Tippe auf „Speichern und testen“.", "Tap Save and test."),
-            tr("Schalte „Netzwerkzugriff für LocalChat“ ein und wähle den Server in den Einstellungen von LocalChat.",
-                "Turn on Network access for LocalChat and choose the server in the settings of LocalChat."),
+            tr("Schalte „Netzwerkzugriff für LocalChat“ ein und tippe in LocalChat oben auf den Titel, um den Server zu wählen.",
+                "Turn on Network access for LocalChat and tap the title in LocalChat to choose the server."),
         ),
         notes = listOf(
             tr("Bei „Modell“ nimmt „auto“ das erste Modell des Servers.", "For Model, “auto” takes the first model of the server."),
