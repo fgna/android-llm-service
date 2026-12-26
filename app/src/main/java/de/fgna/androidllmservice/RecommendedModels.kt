@@ -18,7 +18,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import de.fgna.androidllmservice.ui.LlmSectionLabel
 
 /** Sizes, licenses and free access were checked on the model pages on 2026-12-23. */
 internal enum class RecommendedModel(
@@ -32,15 +31,15 @@ internal enum class RecommendedModel(
 ) {
     GEMMA_E2B(
         "Gemma 4 E2B", "gemma-4-E2B-it-litert-lm", "gemma-4-E2B-it.litertlm", "2.5 GB", "Apache-2.0",
-        "Guter Einstieg für aktuelle Smartphones", "Good start for recent phones",
+        "Guter Einstieg", "Good start",
     ),
     GEMMA_E4B(
         "Gemma 4 E4B", "gemma-4-E4B-it-litert-lm", "gemma-4-E4B-it.litertlm", "3.5 GB", "Apache-2.0",
-        "Gründlicher, aber langsamer und mit mehr Speicherbedarf", "More capable, but slower and needs more memory",
+        "Gründlicher, aber langsamer", "More capable, but slower",
     ),
     QWEN_06B(
         "Qwen3 0.6B", "Qwen3-0.6B", "Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm", "0.34 GB", "Apache-2.0",
-        "Klein, zum Ausprobieren und für einfache Aufgaben", "Small, for a first try and simple tasks",
+        "Klein, für einfache Aufgaben", "Small, for simple tasks",
     );
 
     val pageUrl get() = "https://huggingface.co/litert-community/$repository"
@@ -52,19 +51,14 @@ internal enum class RecommendedModel(
 internal fun RecommendedModels(expandedAtStart: Boolean, tr: (String, String) -> String) {
     val context = LocalContext.current
     var expanded by rememberSaveable(expandedAtStart) { mutableStateOf(expandedAtStart) }
-    if (!expanded) {
-        TextButton(onClick = { expanded = true }) { Text(tr("Modellempfehlungen", "Recommended models")) }
-        return
+    EntryHeader(expanded, tr, onClick = { expanded = !expanded }) {
+        Text(tr("Empfohlene Modelle", "Recommended models"), style = MaterialTheme.typography.titleMedium)
     }
+    if (!expanded) return
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        LlmSectionLabel(tr("Empfohlene Modelle", "Recommended models"))
-        Text(
-            tr("Im Browser herunterladen, dann hier auswählen.", "Download in the browser, then select the file here."),
-            style = MaterialTheme.typography.bodySmall,
-        )
         RecommendedModel.entries.forEach { model ->
             Column {
-                Text(model.label, style = MaterialTheme.typography.titleSmall)
+                Text(model.label, style = MaterialTheme.typography.bodyLarge)
                 Text(tr(model.german, model.english), style = MaterialTheme.typography.bodySmall)
                 Text(
                     tr("${model.size.replace('.', ',')} · Lizenz ${model.license}", "${model.size} · License ${model.license}"),
@@ -73,7 +67,7 @@ internal fun RecommendedModels(expandedAtStart: Boolean, tr: (String, String) ->
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(onClick = { context.browse(model.downloadUrl) }) { Text(tr("Herunterladen", "Download")) }
-                    TextButton(onClick = { context.browse(model.pageUrl) }) { Text(tr("Modellseite und Lizenz", "Model page and license")) }
+                    TextButton(onClick = { context.browse(model.pageUrl) }) { Text(tr("Modellseite", "Model page")) }
                 }
             }
         }

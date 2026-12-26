@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 internal data class ModelDiagnosticResult(
+    val modelId: String,
     val declaredSizeBytes: Long?,
     val descriptorSizeBytes: Long,
     val firstBytesHex: String,
@@ -27,6 +28,7 @@ internal class ModelDiagnostics(private val context: Context) {
             }.getOrNull()
 
             ModelDiagnosticResult(
+                modelId = model.id,
                 declaredSizeBytes = model.sizeBytes,
                 descriptorSizeBytes = pfd.statSize,
                 firstBytesHex = uriPrefix.take(32).joinToString(" ") { "%02x".format(it.toInt() and 0xff) },

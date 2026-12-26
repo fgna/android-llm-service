@@ -4,28 +4,30 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import de.fgna.androidllmservice.ui.LlmCompactMeta
-import de.fgna.androidllmservice.ui.LlmSectionLabel
 
 @Composable
-internal fun ModelCard(state: OnDeviceViewModel, tr: Tr) = TabCard {
-    val current = state.current
+internal fun ModelCard(state: OnDeviceViewModel, tr: Tr) = TabCard(if (state.models.size > 1) tr("Modelle auf diesem Handy", "Models on this phone") else tr("Modell auf diesem Handy", "Model on this phone")) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(state::startImport) }
     var renamingId by rememberSaveable { mutableStateOf<String?>(null) }
     var removingId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -34,49 +36,30 @@ internal fun ModelCard(state: OnDeviceViewModel, tr: Tr) = TabCard {
         onPauseOrDispose {}
     }
 
-    CardTitle(
-        tr("Modell", "Model"),
-        if (current == null) tr("Nicht konfiguriert", "Not configured") else tr("Zentrale Kopie aktiv", "Shared copy active"),
-    )
-    if (current == null) {
-        Text(tr("Kein Modell importiert.", "No model imported."), style = MaterialTheme.typography.bodyMedium)
-        Text(
-            tr(
-                "Der Service verwaltet eine zentrale lokale .litertlm-Modellkopie für alle Clients.",
-                "The service manages one shared local .litertlm model copy for all clients.",
-            ),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    } else {
-        ModelEntry(state, current, tr, onRename = { renamingId = current.id }, onRemove = { removingId = current.id })
+    if (state.models.isEmpty()) {
+        Hint(tr("Noch kein Modell. Lade eines herunter und füge es dann hinzu.", "No model yet. Download one, then add it."))
     }
-
+    state.models.forEach { model ->
+        key(model.id) {
+            ModelEntry(state, model, tr, onRename = { renamingId = model.id }, onRemove = { removingId = model.id })
+        }
+    }
     state.importing?.let { running ->
         val progress = running.progress
         if (progress == null) LinearProgressIndicator(Modifier.fillMaxWidth())
         else LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
     }
+    if (!state.asking) state.status(tr).takeIf { it.isNotEmpty() }?.let { Hint(it, error = state.failed) }
+    state.diagnostic?.let { Hint(diagnosticText(it, tr)) }
 
-    val others = state.models.filterNot { it.id == current?.id }
-    if (others.isNotEmpty()) {
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        LlmSectionLabel(tr("Weitere Modelle", "Other models"))
-        others.forEach { other ->
-            ModelEntry(state, other, tr, onRename = { renamingId = other.id }, onRemove = { removingId = other.id })
-        }
+    val add = { picker.launch(arrayOf("*/*")) }
+    if (state.models.isEmpty()) {
+        Button(add, Modifier.fillMaxWidth(), enabled = !state.busy) { Text(tr("Modell hinzufügen", "Add model")) }
+    } else {
+        SecondaryButton(tr("Modell hinzufügen", "Add model"), Modifier.fillMaxWidth(), enabled = !state.busy, onClick = add)
     }
-
-    Button(modifier = Modifier.fillMaxWidth(), enabled = !state.busy, onClick = { picker.launch(arrayOf("*/*")) }) {
-        Text(if (current == null) tr("Modell auswählen", "Select model") else tr("Modell hinzufügen", "Add model"))
-    }
-
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     RecommendedModels(expandedAtStart = state.models.isEmpty(), tr = tr)
-
-    state.diagnostic?.let {
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        Text(diagnosticText(it, tr), style = MaterialTheme.typography.bodySmall)
-    }
 
     state.models.firstOrNull { it.id == renamingId }?.let { model ->
         NameDialog(tr("Modell umbenennen", "Rename model"), model.displayName, ModelStore.MAX_NAME_LENGTH, takenText = {
@@ -89,8 +72,7 @@ internal fun ModelCard(state: OnDeviceViewModel, tr: Tr) = TabCard {
     }
     state.models.firstOrNull { it.id == removingId }?.let { model ->
         DeleteDialog(tr("Modell entfernen?", "Remove model?"),
-            tr("„${model.displayName}“ wird aus dem Service gelöscht. Zum erneuten Nutzen musst du die Datei wieder importieren.",
-                "“${model.displayName}” will be deleted from the service. To use it again, you need to import the file again."),
+            tr("„${model.displayName}“ wird von diesem Handy gelöscht.", "“${model.displayName}” will be deleted from this phone."),
             tr, onDismiss = { removingId = null }) {
             removingId = null
             state.remove(model)
@@ -101,52 +83,50 @@ internal fun ModelCard(state: OnDeviceViewModel, tr: Tr) = TabCard {
 @Composable
 private fun ModelEntry(state: OnDeviceViewModel, model: RegisteredModel, tr: Tr, onRename: () -> Unit, onRemove: () -> Unit) {
     val active = model.id == state.current?.id
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(model.displayName, style = if (active) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium)
-        Text(
-            listOfNotNull(model.sizeBytes?.let(::formatSize), modelStateText(model.id, state.runtime, tr)).joinToString(" · "),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        if (active) LlmCompactMeta("ID", model.id)
-        memoryText(state.memoryFit(model), tr)?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-        }
-        FlowRow {
-            if (!active) TextButton(enabled = !state.busy, onClick = { state.activate(model) }) { Text(tr("Aktivieren", "Activate")) }
-            TextButton(enabled = !state.busy, onClick = onRename) { Text(tr("Umbenennen", "Rename")) }
-            TextButton(enabled = !state.busy, onClick = onRemove) { Text(tr("Entfernen", "Remove")) }
-            if (active) {
-                TextButton(enabled = !state.busy, onClick = { state.diagnose(model) }) { Text(tr("Modelldatei prüfen", "Check model file")) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.weight(1f).heightIn(min = 48.dp)
+                .selectable(active, enabled = !state.busy, role = Role.RadioButton) { if (!active) state.activate(model) },
+            Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+        ) {
+            RadioButton(selected = active, onClick = null)
+            Column {
+                Text(model.displayName, style = MaterialTheme.typography.titleMedium)
+                Hint(listOfNotNull(model.sizeBytes?.let(::formatSize), modelStateText(model.id, state.runtime, tr)).joinToString(" · "))
             }
         }
+        OptionsMenu(model.displayName, tr, enabled = !state.busy, options = listOf(
+            Option(tr("Umbenennen", "Rename"), onClick = onRename),
+            Option(tr("Modelldatei prüfen", "Check model file")) { state.diagnose(model) },
+            Option(tr("Entfernen", "Remove"), onClick = onRemove),
+        ))
     }
+    memoryText(state.memoryFit(model), tr)?.let { Hint(it, error = true) }
 }
 
-internal fun modelStateText(id: String, runtime: RuntimeState, tr: Tr): String {
+internal fun modelStateText(id: String, runtime: RuntimeState, tr: Tr): String? {
     val backend = runtime.backends[id]
     return when (id) {
         runtime.loadingId -> tr("Wird geladen …", "Loading …")
         runtime.loadedId -> tr("Geladen", "Loaded") + " · $backend"
-        else -> tr("Nicht geladen", "Not loaded") + backend?.let { tr(" · zuletzt $it", " · last on $it") }.orEmpty()
+        else -> backend?.let { tr("Zuletzt $it", "Last on $it") }
     }
 }
 
 private fun memoryText(fit: MemoryFit, tr: Tr): String? = when (fit) {
     MemoryFit.OK -> null
-    MemoryFit.TIGHT -> tr("Gerade ist weniger Arbeitsspeicher frei, als das Modell groß ist. Es kann langsam sein oder nicht starten. Schließe andere Apps oder nimm ein kleineres Modell.",
-        "Less memory is free right now than the size of the model. It may be slow or fail to start. Close other apps or use a smaller model.")
-    MemoryFit.TOO_LARGE -> tr("Das Modell ist größer als der Arbeitsspeicher dieses Handys und kann nicht geladen werden.",
-        "The model is larger than the memory of this phone and cannot be loaded.")
+    MemoryFit.TIGHT -> tr("Wenig Arbeitsspeicher frei. Schließe andere Apps.", "Little memory is free. Close other apps.")
+    MemoryFit.TOO_LARGE -> tr("Zu groß für dieses Handy", "Too large for this phone")
 }
 
-private fun diagnosticText(result: ModelDiagnosticResult, tr: Tr) = listOf(
-    "${tr("SAF-Größe", "SAF size")}: ${result.declaredSizeBytes ?: -1}",
-    "${tr("FD-Größe", "FD size")}: ${result.descriptorSizeBytes}",
-    "/proc/self/fd ${tr("lesbar", "readable")}: ${result.procFdReadable}",
-    "${tr("Erste 1 MiB identisch", "First 1 MiB identical")}: ${result.procFdFirstBytesMatch}",
-    "SHA-256 ${tr("erste 1 MiB", "first 1 MiB")}: ${result.firstMiBSha256}",
-    "Header: ${result.firstBytesHex}",
-).joinToString("\n")
+/** Details matter only if something is wrong. */
+private fun diagnosticText(result: ModelDiagnosticResult, tr: Tr): String {
+    val fine = result.procFdReadable && result.procFdFirstBytesMatch && (result.declaredSizeBytes ?: -1).let { it < 0 || it == result.descriptorSizeBytes }
+    return listOfNotNull(
+        if (fine) tr("Die Datei ist lesbar.", "The file is readable.") else tr("Die Datei ist beschädigt oder nicht lesbar.", "The file is damaged or not readable."),
+        "ID: ${result.modelId}",
+        if (fine) null else "SAF ${result.declaredSizeBytes} · FD ${result.descriptorSizeBytes} · proc ${result.procFdReadable}/${result.procFdFirstBytesMatch} · ${result.firstBytesHex} · ${result.firstMiBSha256}",
+    ).joinToString("\n")
+}
 
-private fun formatSize(bytes: Long): String = String.format("%.2f GB", bytes / 1024.0 / 1024.0 / 1024.0)
+private fun formatSize(bytes: Long): String = String.format("%.1f GB", bytes / 1024.0 / 1024.0 / 1024.0)

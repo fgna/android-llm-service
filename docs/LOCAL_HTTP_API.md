@@ -2,7 +2,7 @@
 
 An optional OpenAI-compatible endpoint for software that cannot use Binder, such as scripts in Termux. It shares the runtime and the request queue with Binder clients, so no second model copy is loaded.
 
-Enable it in the **On-device** tab under **Local HTTP API**, then copy the token. Android shows a notification while the API is listening; it stops the API with one tap. The API does not start by itself after a reboot.
+Turn on **Open to other programs** in the **Phone** tab under **Local HTTP API**, then copy the token. Android shows a notification while the API is listening; it stops the API with one tap. The API does not start by itself after a reboot.
 
 ```bash
 export TOKEN=...   # from "Copy token"

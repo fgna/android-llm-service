@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -73,7 +74,9 @@ internal class OnDeviceViewModel(app: Application, private val source: OnDeviceM
     var diagnostic by mutableStateOf<ModelDiagnosticResult?>(null); private set
     var busy by mutableStateOf(false); private set
     var failed by mutableStateOf(false); private set
-    var status by mutableStateOf<(Tr) -> String>({ it("Bereit", "Ready") }); private set
+    /** Whether [status] is about the question in [prompt] and not about a model. */
+    var asking by mutableStateOf(false); private set
+    var status by mutableStateOf<(Tr) -> String>({ "" }); private set
 
     init {
         viewModelScope.launch { source.importState.collect(::showImport) }
@@ -90,6 +93,7 @@ internal class OnDeviceViewModel(app: Application, private val source: OnDeviceM
         when (state) {
             ModelImportState.Idle -> Unit
             is ModelImportState.Running -> {
+                asking = false
                 busy = true
                 failed = false
                 val percent = state.progress?.let { " ${(it * 100).toInt()} %" }.orEmpty()
@@ -125,6 +129,7 @@ internal class OnDeviceViewModel(app: Application, private val source: OnDeviceM
     }
 
     fun rename(model: RegisteredModel, name: String) {
+        asking = false
         try {
             source.rename(model, name)
         } catch (invalid: IllegalArgumentException) {
@@ -136,6 +141,7 @@ internal class OnDeviceViewModel(app: Application, private val source: OnDeviceM
 
     fun activate(model: RegisteredModel) {
         source.activate(model)
+        asking = false
         reload()
         clearResults()
         finish { it("Modell aktiviert", "Model activated") }
@@ -146,29 +152,33 @@ internal class OnDeviceViewModel(app: Application, private val source: OnDeviceM
         withContext(NonCancellable) { source.remove(model) } // Leaving the app must not stop it halfway.
         reload()
         clearResults()
-        finish { it("Zentrale Modellkopie entfernt", "Shared model copy removed") }
+        finish { it("Modell entfernt", "Model removed") }
     }
 
     fun diagnose(model: RegisteredModel) {
         diagnostic = null
-        work({ it("Modelldatei wird geprüft …", "Checking model file …") }, { it("Diagnose fehlgeschlagen", "Diagnostics failed") }) {
+        work({ it("Modelldatei wird geprüft …", "Checking model file …") }, { it("Prüfung fehlgeschlagen", "Check failed") }) {
             diagnostic = source.diagnose(model)
-            finish { it("Diagnose abgeschlossen", "Diagnostics complete") }
+            finish { it("Prüfung abgeschlossen", "Check complete") }
         }
     }
 
     fun generate(model: RegisteredModel, prompt: String) {
         response = null
-        work({ it("LiteRT-LM läuft …", "LiteRT-LM running …") }, { it("Inferenz fehlgeschlagen", "Inference failed") }) {
+        work({ it("Antwort wird erstellt …", "Writing the answer …") }, { it("Keine Antwort", "No answer") }, question = true) {
             val result = source.generate(model, prompt)
             response = result.text
-            val start = if (result.coldStart) "Cold start" else "Warm"
-            finish { "$start · Init ${result.initializationMillis} ms · Generation ${result.generationMillis} ms" }
+            val total = result.initializationMillis + result.generationMillis
+            finish { tr ->
+                tr("Dauer: ${seconds(total, Locale.GERMAN)} s", "Took ${seconds(total, Locale.ENGLISH)} s") + if (!result.coldStart) ""
+                    else result.initializationMillis.let { tr(", davon ${seconds(it, Locale.GERMAN)} s zum Laden des Modells", ", including ${seconds(it, Locale.ENGLISH)} s to load the model") }
+            }
         }
     }
 
-    private fun work(running: (Tr) -> String, failure: (Tr) -> String, action: suspend () -> Unit) {
+    private fun work(running: (Tr) -> String, failure: (Tr) -> String, question: Boolean = false, action: suspend () -> Unit) {
         if (busy) return
+        asking = question
         busy = true
         failed = false
         status = running
@@ -182,6 +192,8 @@ internal class OnDeviceViewModel(app: Application, private val source: OnDeviceM
             }
         }
     }
+
+    private fun seconds(millis: Long, locale: Locale) = String.format(locale, "%.1f", millis / 1000.0)
 
     private fun finish(message: (Tr) -> String) {
         busy = false

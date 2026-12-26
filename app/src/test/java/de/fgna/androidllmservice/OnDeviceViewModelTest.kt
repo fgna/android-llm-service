@@ -93,11 +93,13 @@ class OnDeviceViewModelTest {
         source.answer.complete(GenerationResult("Hello", 1, 2, false, "on-device", "a"))
         idle()
         assertEquals("Hello", state.response)
-        assertEquals("Warm · Init 1 ms · Generation 2 ms", status)
+        assertEquals("Took 0.0 s", status)
+        assertTrue(state.asking)
         state.diagnose(models[0])
         idle()
         assertTrue(state.failed)
         assertEquals("unreadable", status)
+        assertFalse(state.asking) // Belongs to the model, not to the question.
     }
 
     @Test
@@ -123,13 +125,21 @@ class OnDeviceViewModelTest {
     }
 
     @Test
-    fun promptAndTabSurviveRotationAndTabsCloseTheGuide() {
+    fun promptAndTabSurviveRotationAndTheGuideReturnsToTheTab() {
+        val shown = androidx.lifecycle.ViewModelProvider(compose.activity)[OnDeviceViewModel::class.java]
+        // The factory of the view model can still hold the application of an earlier test.
+        val shownApp = shown.getApplication<Application>()
+        java.io.File(shownApp.noBackupFilesDir, "models").apply { mkdirs() }.resolve("m.litertlm").writeText("model")
+        compose.onNodeWithText("Servers").performClick()
         compose.onNodeWithText("Help").performClick()
-        compose.onNodeWithText("Getting started", ignoreCase = true).assertExists()
-        compose.onNodeWithText("Remote").performClick()
-        compose.onNodeWithText("Your servers", ignoreCase = true).assertExists()
-        compose.onNodeWithText("On-device").performClick()
-        androidx.lifecycle.ViewModelProvider(compose.activity)[OnDeviceViewModel::class.java].prompt = "My question"
+        compose.onNodeWithText("Model on the phone").assertExists()
+        compose.onNodeWithText("Servers").assertDoesNotExist()
+        compose.onNodeWithText("Back").performClick()
+        compose.onNodeWithText("Your servers").assertExists()
+        compose.onNodeWithText("Phone").performClick()
+        compose.onNodeWithText("Ask").assertDoesNotExist() // There is nothing to ask yet.
+        shown.activate(ModelStore(shownApp).all().single())
+        shown.prompt = "My question"
         compose.onNodeWithText("My question").performScrollTo()
         compose.activityRule.scenario.recreate()
         compose.onNodeWithText("My question").assertExists()

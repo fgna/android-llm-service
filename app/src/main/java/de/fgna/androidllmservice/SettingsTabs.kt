@@ -7,9 +7,9 @@ internal enum class SettingsTab(val id: String) {
     ;
 
     fun title(isGerman: Boolean): String = when (this) {
-        ON_DEVICE -> if (isGerman) "Auf Gerät" else "On-device"
-        REMOTE -> "Remote"
-        AGENTS -> "Agents"
+        ON_DEVICE -> if (isGerman) "Handy" else "Phone"
+        REMOTE -> if (isGerman) "Server" else "Servers"
+        AGENTS -> if (isGerman) "Agenten" else "Agents"
     }
 }
 

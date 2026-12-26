@@ -39,12 +39,12 @@ class SettingsTabsTest {
 
     @Test
     fun tabTitlesAreAvailableInGermanAndEnglish() {
-        assertEquals("On-device", SettingsTab.ON_DEVICE.title(isGerman = false))
-        assertEquals("Auf Gerät", SettingsTab.ON_DEVICE.title(isGerman = true))
-        assertEquals("Remote", SettingsTab.REMOTE.title(isGerman = false))
-        assertEquals("Remote", SettingsTab.REMOTE.title(isGerman = true))
+        assertEquals("Phone", SettingsTab.ON_DEVICE.title(isGerman = false))
+        assertEquals("Handy", SettingsTab.ON_DEVICE.title(isGerman = true))
+        assertEquals("Servers", SettingsTab.REMOTE.title(isGerman = false))
+        assertEquals("Server", SettingsTab.REMOTE.title(isGerman = true))
         assertEquals("Agents", SettingsTab.AGENTS.title(isGerman = false))
-        assertEquals("Agents", SettingsTab.AGENTS.title(isGerman = true))
+        assertEquals("Agenten", SettingsTab.AGENTS.title(isGerman = true))
     }
 
     @Test
@@ -92,10 +92,7 @@ class SettingsTabsTest {
         assertEquals("draft-fingerprint", lanState.fingerprint.value)
         assertEquals(CapabilityDiscovery.NotConfigured, lanState.discovery.value)
         assertEquals("Network timeout", (agentsState.discovery.value as CapabilityDiscovery.Failed).reason)
-        assertEquals(
-            listOf("Capability discovery failed: Network timeout"),
-            capabilityDiscoveryDisplay(agentsState.discovery.value, englishTr).lines,
-        )
+        assertEquals("Capabilities unknown: Network timeout", capabilityText(agentsState.discovery.value, englishTr))
         assertEquals("https://agents.example/v1", agentsState.url.value)
         assertEquals("", agentsState.token.value)
         assertEquals(0, lanStore.configureCalls)
@@ -130,10 +127,7 @@ class SettingsTabsTest {
         assertEquals("saved-fingerprint", recreatedState.fingerprint.value)
         assertEquals("", recreatedState.token.value)
         assertEquals(CapabilityDiscovery.Untested, recreatedState.discovery.value)
-        assertEquals(
-            listOf("Not discovered yet. Test the connection to discover capabilities."),
-            capabilityDiscoveryDisplay(recreatedState.discovery.value, englishTr).lines,
-        )
+        assertNull(capabilityText(recreatedState.discovery.value, englishTr))
     }
 
     @Test
@@ -143,11 +137,11 @@ class SettingsTabsTest {
         val provider = FakeLanEndpoint(store)
         val session = LanEndpointSession(provider, LanProviderState.forProvider(provider), englishTr)
         fun test() = runBlocking { session.runConnectionTest() }.let { session.status.value }
-        assertEquals("Test passed (42 ms)", test())
+        assertEquals("Connection works", test())
         provider.images = true
-        assertEquals("Test passed (42 ms) · Pictures work", test())
+        assertEquals("Connection works · Pictures work", test())
         provider.imageFailure = ProviderException(ProviderErrorCodes.MODEL_CAPABILITY_MISMATCH, "LAN provider returned HTTP 500")
-        assertTrue(test().startsWith("Test passed (42 ms)\nPictures do not work: "))
+        assertTrue(test().startsWith("Connection works\nPictures do not work: "))
         assertTrue(session.state.discovery.value is CapabilityDiscovery.Discovered)
     }
 
@@ -158,16 +152,13 @@ class SettingsTabsTest {
         val state = LanProviderState.forProvider(provider)
         val session = LanEndpointSession(provider, state, englishTr)
         assertEquals(CapabilityDiscovery.Untested, state.discovery.value)
-        assertEquals(
-            listOf("Not discovered yet. Test the connection to discover capabilities."),
-            capabilityDiscoveryDisplay(state.discovery.value, englishTr).lines,
-        )
+        assertNull(capabilityText(state.discovery.value, englishTr))
 
         runBlocking {
             store.generateOutcome = Result.failure(SocketTimeoutException("connect timed out"))
             session.runConnectionTest()
             assertEquals("Network timeout", (state.discovery.value as CapabilityDiscovery.Failed).reason)
-            assertTrue(session.status.value.startsWith("Connection test failed"))
+            assertTrue(session.status.value.startsWith("No connection: Network timeout"))
             assertFalse(session.busy.value)
 
             store.generateOutcome = Result.success(
@@ -182,12 +173,10 @@ class SettingsTabsTest {
             )
             session.runConnectionTest()
             assertEquals(CapabilityDiscovery.Discovered(listOf("text"), "remote-model"), state.discovery.value)
-            assertTrue(session.status.value.startsWith("Test passed"))
+            assertTrue(session.status.value.startsWith("Connection works"))
             assertFalse(session.busy.value)
 
-            val display = capabilityDiscoveryDisplay(state.discovery.value, englishTr)
-            assertEquals("remote-model", display.modelName)
-            assertEquals(listOf("Capabilities: text"), display.lines)
+            assertEquals("Capabilities: text", capabilityText(state.discovery.value, englishTr))
         }
         assertEquals(listOf("Reply with OK.", "Reply with OK."), store.generateCalls)
     }
@@ -215,11 +204,9 @@ class SettingsTabsTest {
         assertEquals("", state.token.value)
         assertTrue(session.tokenSaved.value)
         assertEquals(CapabilityDiscovery.Untested, state.discovery.value)
-        assertEquals(
-            listOf("Not discovered yet. Test the connection to discover capabilities."),
-            capabilityDiscoveryDisplay(state.discovery.value, englishTr).lines,
-        )
+        assertNull(capabilityText(state.discovery.value, englishTr))
         assertEquals("Saved", session.status.value)
+        assertFalse(session.failed.value)
     }
 
     @Test
@@ -243,34 +230,21 @@ class SettingsTabsTest {
         assertEquals(discovered, state.discovery.value)
         assertEquals("https://broken.example/v1", state.url.value)
         assertEquals("draft-token", state.token.value)
-        assertEquals("Configuration failed: Configuration could not be saved.", session.status.value)
+        assertEquals("Not saved: Configuration could not be saved.", session.status.value)
+        assertTrue(session.failed.value)
         assertEquals("https://remote.example/v1", store.baseUrl)
         assertEquals("remote-model", store.model)
     }
 
     @Test
-    fun capabilityDisplayShowsExplicitStateForEveryDiscoveryOutcome() {
-        val notConfigured = capabilityDiscoveryDisplay(CapabilityDiscovery.NotConfigured, englishTr)
-        assertNull(notConfigured.modelName)
-        assertEquals(listOf("Not configured. Capabilities are discovered by the connection test."), notConfigured.lines)
-
-        val untested = capabilityDiscoveryDisplay(CapabilityDiscovery.Untested, englishTr)
-        assertNull(untested.modelName)
-        assertEquals(listOf("Not discovered yet. Test the connection to discover capabilities."), untested.lines)
-
-        val discovered = capabilityDiscoveryDisplay(CapabilityDiscovery.Discovered(listOf("text", "image"), "llama-3"), englishTr)
-        assertEquals("llama-3", discovered.modelName)
-        assertEquals(listOf("Capabilities: text, image"), discovered.lines)
-
-        val blankModel = capabilityDiscoveryDisplay(CapabilityDiscovery.Discovered(listOf("text"), ""), englishTr)
-        assertEquals("(auto)", blankModel.modelName)
-
-        val failed = capabilityDiscoveryDisplay(CapabilityDiscovery.Failed("TLS handshake failed"), englishTr)
-        assertNull(failed.modelName)
-        assertEquals(listOf("Capability discovery failed: TLS handshake failed"), failed.lines)
-
-        val germanFailed = capabilityDiscoveryDisplay(CapabilityDiscovery.Failed("timeout"), { german, _ -> german })
-        assertEquals(listOf("Fähigkeitserkennung fehlgeschlagen: timeout"), germanFailed.lines)
+    fun capabilityTextSaysOnlyWhatTheTestFound() {
+        assertNull(capabilityText(CapabilityDiscovery.NotConfigured, englishTr))
+        assertNull(capabilityText(CapabilityDiscovery.Untested, englishTr))
+        assertEquals("Capabilities: text, image", capabilityText(CapabilityDiscovery.Discovered(listOf("text", "image"), "llama-3"), englishTr))
+        val failed = CapabilityDiscovery.Failed("Network timeout")
+        assertEquals("Capabilities unknown: Network timeout", capabilityText(failed, englishTr))
+        assertEquals("Fähigkeiten unbekannt: Zeitüberschreitung", capabilityText(failed) { german, _ -> german })
+        assertEquals("HTTP 500", diagnosticText("HTTP 500") { german, _ -> german }) // Without translation, the diagnostic itself.
     }
 }
 
