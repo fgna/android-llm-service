@@ -43,30 +43,17 @@ internal class LiteRtRuntime(private val context: Context) : AutoCloseable {
     @Volatile private var idleUnload: Job? = null
 
     /** Without [onToken] nothing reaches the client early, so a failed GPU run can always restart on the CPU. */
-    suspend fun generate(model: RegisteredModel, prompt: String, onToken: ((String) -> Unit)? = null): GenerationResult {
+    suspend fun generate(model: RegisteredModel, prompt: String, imagePath: String? = null, onToken: ((String) -> Unit)? = null): GenerationResult {
+        val contents = if (imagePath == null) Contents.of(Content.Text(prompt)) else Contents.of(Content.ImageFile(imagePath), Content.Text(prompt))
         val emitted = java.util.concurrent.atomic.AtomicBoolean(false)
         return generateInternal(model, canRetry = { !emitted.get() }) { current ->
-            runConversation(current, Contents.of(Content.Text(prompt))) { delta ->
+            runConversation(current, contents) { delta ->
                 if (onToken != null) {
                     emitted.set(true)
                     onToken(delta)
                 }
             }
         }
-    }
-
-    suspend fun generateWithImage(
-        model: RegisteredModel,
-        prompt: String,
-        imagePath: String,
-    ): GenerationResult = generateInternal(model) { current ->
-        runConversation(
-            current,
-            Contents.of(
-                Content.ImageFile(imagePath),
-                Content.Text(prompt),
-            ),
-        )
     }
 
     private suspend fun generateInternal(

@@ -207,6 +207,7 @@ class SettingsScreenTest {
         private var fingerprint = ""
         override var temperature: Double? = null
         override var thinking = true
+        override var images = false
         var fail = false
         var extra = emptyList<String>()
         override suspend fun extraCapabilities() = extra

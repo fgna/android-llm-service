@@ -21,6 +21,8 @@ internal fun classifyLanHttpFailure(responseBody: String): String {
         "does not support",
         "unsupported capability",
         "capability mismatch",
+        "image input is not supported",
+        "not a multimodal model",
     ).any(message::contains)
     return if (modelOrCapabilityMismatch) {
         ProviderErrorCodes.MODEL_CAPABILITY_MISMATCH
@@ -95,14 +97,28 @@ internal suspend fun postWithStreamingFallback(stream: ChatStream?, post: suspen
 /**
  * The body of a chat request. Without a [temperature] the server uses its own. [thinking] uses the field that
  * llama.cpp, vLLM and SGLang pass on to the model. Some servers refuse it, so it is only sent to turn thinking off,
- * or on if the owner turned it off ([thinkingByDefault]).
+ * or on if the owner turned it off ([thinkingByDefault]). [image] is a data URL.
  */
 internal fun chatRequest(model: String, prompt: String, temperature: Double?, thinking: Boolean = true,
-    thinkingByDefault: Boolean = true): JSONObject = JSONObject()
+    thinkingByDefault: Boolean = true, image: String? = null): JSONObject = JSONObject()
     .put("model", model)
-    .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", prompt)))
+    .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", if (image == null) prompt else JSONArray()
+        .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", image)))
+        .put(JSONObject().put("type", "text").put("text", prompt)))))
     .apply { if (temperature != null) put("temperature", temperature) }
     .apply { if (!thinking || !thinkingByDefault) put("chat_template_kwargs", JSONObject().put("enable_thinking", thinking)) }
+
+/** The picture as servers with an OpenAI-compatible API expect it. The type comes from the content, not from the client. */
+internal fun imageDataUrl(bytes: ByteArray): String {
+    fun text(from: Int, to: Int) = if (bytes.size < to) "" else String(bytes, from, to - from, Charsets.ISO_8859_1)
+    val type = when {
+        text(0, 3) == "\u00FF\u00D8\u00FF" -> "jpeg"
+        text(1, 4) == "PNG" -> "png"
+        text(0, 4) == "RIFF" && text(8, 12) == "WEBP" -> "webp"
+        else -> throw ProviderException("INVALID_REQUEST", "Only JPEG, PNG and WebP pictures are supported.")
+    }
+    return "data:image/$type;base64," + java.util.Base64.getEncoder().encodeToString(bytes)
+}
 
 /** Reads what the owner typed, with a comma or a point; null if it is not a temperature. */
 internal fun parseTemperature(text: String): Double? =
@@ -116,6 +132,9 @@ internal interface LanEndpointProvider {
 
     /** Whether a model on this server may reason before it answers. */
     var thinking: Boolean
+
+    /** Whether the owner says that the model on this server understands pictures. */
+    var images: Boolean
 
     fun savedBaseUrl(): String
 
@@ -132,6 +151,9 @@ internal interface LanEndpointProvider {
     fun configure(baseUrl: String, model: String, token: String = "", fingerprint: String = "", confirmCertificateChange: Boolean = false)
 
     suspend fun generate(prompt: String): GenerationResult
+
+    /** Throws if the server cannot take a picture although [images] says so. */
+    suspend fun checkImages() = Unit
 
     /** What the server can do beyond answering text. */
     suspend fun extraCapabilities(): List<String> = emptyList()
@@ -155,7 +177,7 @@ internal class LanInferenceProvider(
             label = label,
             modelName = config.normalizedModel,
             ready = config.isValid && isSecureLanUrl(config.normalizedBaseUrl) && preferences.contains(KEY_TOKEN),
-            supportsImage = false,
+            supportsImage = !agent && images,
             server = server,
             agent = agent,
             thinking = if (agent) null else thinking,
@@ -172,6 +194,12 @@ internal class LanInferenceProvider(
         get() = preferences.getBoolean(KEY_THINKING, true)
         set(value) {
             check(preferences.edit().putBoolean(KEY_THINKING, value).commit()) { "Configuration could not be saved." }
+        }
+
+    override var images: Boolean
+        get() = preferences.getBoolean(KEY_IMAGES, false)
+        set(value) {
+            check(preferences.edit().putBoolean(KEY_IMAGES, value).commit()) { "Configuration could not be saved." }
         }
 
     override fun savedBaseUrl(): String = currentConfig().normalizedBaseUrl
@@ -209,12 +237,29 @@ internal class LanInferenceProvider(
     suspend fun generateStreaming(prompt: String, thinking: Boolean?, onToken: (String) -> Unit): GenerationResult =
         generateWithCapabilities(prompt, JSONArray(), onToken = onToken, thinking = thinking)
 
+    suspend fun generateStreamingWithImage(prompt: String, imagePath: String, thinking: Boolean?, onToken: (String) -> Unit): GenerationResult {
+        if (!profile().supportsImage) throw noImages()
+        val file = java.io.File(imagePath)
+        if (file.length() > MAX_IMAGE_BYTES) throw ProviderException("INVALID_REQUEST", "Image exceeds the size limit.")
+        val image = withContext(Dispatchers.IO) { imageDataUrl(file.readBytes()) }
+        return generateWithCapabilities(prompt, JSONArray(), onToken = onToken, thinking = thinking, image = image)
+    }
+
+    override suspend fun checkImages() {
+        val sample = android.graphics.Bitmap.createBitmap(64, 64, android.graphics.Bitmap.Config.ARGB_8888).run {
+            eraseColor(android.graphics.Color.RED)
+            java.io.ByteArrayOutputStream().also { compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        }
+        generateWithCapabilities("Reply with OK.", JSONArray(), image = imageDataUrl(sample))
+    }
+
     suspend fun generateWithCapabilities(
         prompt: String,
         capabilities: JSONArray,
         publicQuery: String? = null,
         onToken: ((String) -> Unit)? = null,
         thinking: Boolean? = null,
+        image: String? = null,
     ): GenerationResult = withContext(Dispatchers.IO) {
         try {
             val snapshot = preferences.all
@@ -233,7 +278,7 @@ internal class LanInferenceProvider(
         // The agent service chooses the settings of its model itself.
         val thinkingByDefault = snapshot[KEY_THINKING] != false
         val request = chatRequest(resolvedModel, prompt, if (agent) null else (snapshot[KEY_TEMPERATURE] as? String)?.let(::parseTemperature),
-            thinking = agent || thinking ?: thinkingByDefault, thinkingByDefault = agent || thinkingByDefault)
+            thinking = agent || thinking ?: thinkingByDefault, thinkingByDefault = agent || thinkingByDefault, image = image)
 
         if (agent) {
             request.put("capabilities", capabilities)
@@ -388,6 +433,9 @@ internal class LanInferenceProvider(
         const val KEY_PIN = "certificate-sha256"
         const val KEY_TEMPERATURE = "temperature"
         const val KEY_THINKING = "thinking"
+        const val KEY_IMAGES = "images"
+        /** The request holds the picture as text in memory. */
+        const val MAX_IMAGE_BYTES = 8L * 1024 * 1024
         const val AUTO_MODEL = "auto"
     }
 }

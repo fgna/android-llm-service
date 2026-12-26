@@ -115,6 +115,34 @@ class LlmBinderServiceTest {
         assertFalse(profile.has("thinking"))
     }
 
+    @Test
+    fun picturesAreClosedWhateverHappensToTheRequest() {
+        val lan = NetworkServers(app).endpoint(ProviderIds.LAN) // Not set up, so nothing is sent anywhere.
+        assertFalse(lan.profile().supportsImage)
+        val callback = object : ILlmStreamCallback.Stub() {
+            override fun onToken(delta: String) = Unit
+            override fun onSuccess(text: String, init: Long, generation: Long, cold: Boolean, provider: String, model: String) { events += "ok" }
+            override fun onError(code: String, message: String) { events += code }
+        }
+        val service = service()
+        val file = File(app.filesDir, "image.jpg").apply { writeText("image") }
+        fun ask(profile: String, options: String?, model: String? = null): String {
+            val image = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+            service.generateStreamingWithImage("r", profile, model, "hi", image, options, callback)
+            val result = event()
+            repeat(100) { if (image.fileDescriptor.valid()) Thread.sleep(10) }
+            assertFalse(image.fileDescriptor.valid())
+            return result
+        }
+        assertEquals("INVALID_REQUEST", ask("on-device", "no json"))
+        assertEquals("INVALID_REQUEST", ask("lan", null, model = "m"))
+        assertEquals("GENERATION_FAILURE", ask("on-device", "{}")) // The test model is no model.
+        assertEquals("UNKNOWN_PROVIDER", ask("missing", null))
+        service.generateStreamingWithImage("r", "on-device", null, "hi", null, null, callback)
+        assertEquals("INVALID_REQUEST", event())
+        assertEquals(0, app.cacheDir.listFiles().orEmpty().count { it.name.startsWith("binder-image-") })
+    }
+
     private class Provider : InferenceProvider {
         val answer = CompletableDeferred<GenerationResult>()
         override val id = ProviderIds.ON_DEVICE
