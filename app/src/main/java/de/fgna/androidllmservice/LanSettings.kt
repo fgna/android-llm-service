@@ -16,6 +16,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,6 +73,7 @@ internal class LanEndpointSession(
             provider.configure(state.url.value.trim(), state.model.value.trim(), state.token.value.trim(), state.fingerprint.value.trim(), confirmCertificateChange)
             provider.temperature = parseTemperature(state.temperature.value)
             provider.thinking = state.thinking.value
+            provider.images = state.images.value
         }
         if (result.isSuccess) {
             state.url.value = provider.savedBaseUrl()
@@ -92,6 +94,14 @@ internal class LanEndpointSession(
             val result = provider.generate("Reply with OK.")
             status.value = tr("Test erfolgreich", "Test passed") + " (" + result.generationMillis + " ms)"
             state.discovery.value = capabilityDiscoveredByConnectionTest(result.modelName)
+            if (provider.images) try {
+                provider.checkImages()
+                status.value += " · " + tr("Bilder gehen", "Pictures work")
+            } catch (failure: kotlinx.coroutines.CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                status.value += "\n" + tr("Bilder gehen nicht", "Pictures do not work") + ": " + lanDiagnostic(failure)
+            }
             // The connection itself works; only the list of capabilities can still be missing.
             state.discovery.value = try {
                 capabilityDiscoveredByConnectionTest(result.modelName, provider.extraCapabilities())
@@ -168,17 +178,10 @@ internal fun LanSettings(provider: LanEndpointProvider, state: LanProviderState,
             supportingText = { Text(tr("Niedrig: gleichmäßiger, hoch: freier. Leer: Einstellung des Servers. Gilt nicht für Agenten.",
                 "Low: more consistent, high: more varied. Empty: the server's setting. Does not apply to agents.")) },
         )
-        Row(
-            modifier = Modifier.fillMaxWidth().toggleable(state.thinking.value, role = Role.Switch) { state.thinking.value = it }.padding(vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(tr("Nachdenken", "Thinking"))
-                Hint(tr("Aus: schnellere Antworten, bei schwierigen Fragen oft schlechtere. Gilt nicht für Agenten.",
-                    "Off: faster answers, often weaker on hard questions. Does not apply to agents."))
-            }
-            Switch(checked = state.thinking.value, onCheckedChange = null)
-        }
+        Choice(state.thinking, tr("Nachdenken", "Thinking"), tr("Aus: schnellere Antworten, bei schwierigen Fragen oft schlechtere. Gilt nicht für Agenten.",
+            "Off: faster answers, often weaker on hard questions. Does not apply to agents."))
+        Choice(state.images, tr("Bilder", "Pictures"), tr("Nur einschalten, wenn das Modell Bilder versteht. Der Verbindungstest prüft es. Gilt nicht für Agenten.",
+            "Only turn on if the model understands pictures. The connection test checks it. Does not apply to agents."))
         Button(enabled = !session.busy.value && state.temperatureValid && url.isNotBlank() && model.isNotBlank() && (token.isNotBlank() || session.tokenSaved.value), onClick = { session.save(); onSaved() }) { Text(tr("Speichern", "Save")) }
         if (session.unsaved && session.ready.value) {
             Text(
@@ -207,6 +210,20 @@ internal fun LanSettings(provider: LanEndpointProvider, state: LanProviderState,
             confirmButton = { TextButton(onClick = { session.confirmCertificate(); onSaved() }) { Text(tr("Bestätigen", "Confirm")) } },
             dismissButton = { TextButton(onClick = { session.dismissCertificate() }) { Text(tr("Abbrechen", "Cancel")) } },
         )
+    }
+}
+
+@Composable
+private fun Choice(state: MutableState<Boolean>, title: String, hint: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth().toggleable(state.value, role = Role.Switch) { state.value = it }.padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title)
+            Hint(hint)
+        }
+        Switch(checked = state.value, onCheckedChange = null)
     }
 }
 

@@ -100,6 +100,27 @@ class LanCredentialTest {
     }
 
     @Test
+    fun picturesNeedTheOwnersConsentAndTravelWithTheQuestion() {
+        provider().configure("https://llm.example/v1", "m", token, pinA)
+        assertFalse(provider().profile().supportsImage)
+        val state = LanProviderState.forProvider(provider())
+        state.images.value = true
+        assertTrue(state.differsFromSaved(provider()))
+        LanEndpointSession(provider(), state) { _, en -> en }.save()
+        assertTrue(provider().profile().supportsImage)
+
+        val image = imageDataUrl(byteArrayOf(-1, -40, -1, 0))
+        assertEquals("data:image/jpeg;base64,/9j/AA==", image)
+        val content = chatRequest("m", "Hi", null, image = image).getJSONArray("messages").getJSONObject(0).getJSONArray("content")
+        assertEquals(image, content.getJSONObject(0).getJSONObject("image_url").getString("url"))
+        assertEquals("Hi", content.getJSONObject(1).getString("text"))
+        assertTrue(imageDataUrl("RIFF1234WEBPx".toByteArray()).startsWith("data:image/webp;"))
+        assertTrue(runCatching { imageDataUrl("<svg/>".toByteArray()) }.isFailure)
+        assertTrue(runCatching { imageDataUrl(byteArrayOf()) }.isFailure)
+        assertEquals(ProviderErrorCodes.MODEL_CAPABILITY_MISMATCH, classifyLanHttpFailure("image input is not supported - hint: mmproj"))
+    }
+
+    @Test
     fun oneRequestCanOverrideTheOwnersThinkingSetting() {
         fun sent(thinking: Boolean, owner: Boolean) = chatRequest("m", "Hi", null, thinking, owner)
             .optJSONObject("chat_template_kwargs")?.getBoolean("enable_thinking")

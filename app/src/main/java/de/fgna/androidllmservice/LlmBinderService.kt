@@ -102,23 +102,17 @@ class LlmBinderService : Service() {
         override fun generateStreamingWithOptions(requestId: String?, profileId: String?, modelId: String?,
             prompt: String?, optionsJson: String?, callback: ILlmStreamCallback?) {
             if (callback == null) return
-            val callbacks = callbacks(callback)
-            val options = runCatching { requestOptions(optionsJson) }.getOrElse {
-                callbacks.onError("INVALID_REQUEST", "Invalid request options")
+            startModel(requestId, profileId, modelId, prompt, null, optionsJson, callback)
+        }
+
+        override fun generateStreamingWithImage(requestId: String?, profileId: String?, modelId: String?, prompt: String?,
+            image: ParcelFileDescriptor?, optionsJson: String?, callback: ILlmStreamCallback?) {
+            if (callback == null || image == null) {
+                image?.close()
+                callback?.let { callbacks(it).onError("INVALID_REQUEST", "An image is required.") }
                 return
             }
-            if (!modelId.isNullOrBlank() && profileId != ProviderIds.ON_DEVICE) {
-                callbacks.onError("INVALID_REQUEST", "A model can only be selected for the on-device profile.")
-                return
-            }
-            val onToken = tokens(callback)
-            requests.start(BinderRequests.Request(Binder.getCallingUid(), requestId, profileId, prompt, callbacks) {
-                when (this) {
-                    is OnDeviceInferenceProvider -> generateStreaming(modelId, it, onToken)
-                    is LanInferenceProvider -> generateStreaming(it, options.thinking, onToken)
-                    else -> generateStreaming(it, onToken)
-                }
-            })
+            startModel(requestId, profileId, modelId, prompt, image, optionsJson, callback)
         }
 
         override fun generateAgentStreaming(requestId: String?, profileId: String?, prompt: String?,
@@ -137,7 +131,7 @@ class LlmBinderService : Service() {
                 return
             }
             requests.start(BinderRequests.Request(Binder.getCallingUid(), UUID.randomUUID().toString(), ProviderIds.ON_DEVICE,
-                prompt, callbacks(callback), release = { runCatching { image.close() } }) { generateFromImage(this, it, image) })
+                prompt, callbacks(callback), release = { runCatching { image.close() } }) { withImageFile(image) { path -> generateWithImage(it, path) } })
         }
     }
 
@@ -148,14 +142,39 @@ class LlmBinderService : Service() {
         super.onDestroy()
     }
 
-    private suspend fun generateFromImage(provider: InferenceProvider, prompt: String, image: ParcelFileDescriptor): GenerationResult {
+    /** Takes over [image] and closes it once the request has ended or was refused. */
+    private fun startModel(requestId: String?, profileId: String?, modelId: String?, prompt: String?,
+        image: ParcelFileDescriptor?, optionsJson: String?, callback: ILlmStreamCallback) {
+        val callbacks = callbacks(callback)
+        fun refuse(message: String) {
+            image?.close()
+            callbacks.onError("INVALID_REQUEST", message)
+        }
+        val options = runCatching { requestOptions(optionsJson) }.getOrElse { return refuse("Invalid request options") }
+        if (!modelId.isNullOrBlank() && profileId != ProviderIds.ON_DEVICE) {
+            return refuse("A model can only be selected for the on-device profile.")
+        }
+        val onToken = tokens(callback)
+        requests.start(BinderRequests.Request(Binder.getCallingUid(), requestId, profileId, prompt, callbacks,
+            release = { runCatching { image?.close() } }) {
+            when (this) {
+                is OnDeviceInferenceProvider -> if (image == null) generateStreaming(modelId, it, onToken = onToken)
+                    else withImageFile(image) { path -> generateStreaming(modelId, it, path, onToken) }
+                is LanInferenceProvider -> if (image == null) generateStreaming(it, options.thinking, onToken)
+                    else withImageFile(image) { path -> generateStreamingWithImage(it, path, options.thinking, onToken) }
+                else -> if (image == null) generateStreaming(it, onToken) else throw noImages()
+            }
+        })
+    }
+
+    private suspend fun withImageFile(image: ParcelFileDescriptor, generate: suspend (String) -> GenerationResult): GenerationResult {
         val copy = File.createTempFile("binder-image-", ".jpg", cacheDir)
         try {
             FileInputStream(image.fileDescriptor).use { input ->
                 copy.outputStream().use { output -> copyBounded(input, output, MAX_IMAGE_BYTES) }
             }
             if (copy.length() == 0L) throw ProviderException("INVALID_REQUEST", "Image payload is empty.")
-            return provider.generateWithImage(prompt, copy.absolutePath)
+            return generate(copy.absolutePath)
         } finally {
             copy.delete()
         }
@@ -209,7 +228,7 @@ class LlmBinderService : Service() {
     private fun canUseNetworkProvider(uid: Int): Boolean = networkGrant.allows(uid)
 
     private companion object {
-        const val API_VERSION = 5
+        const val API_VERSION = 6
         const val MAX_IMAGE_BYTES = 32L * 1024 * 1024
     }
 }

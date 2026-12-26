@@ -84,9 +84,7 @@ internal interface InferenceProvider {
     suspend fun generateStreaming(prompt: String, onToken: (String) -> Unit): GenerationResult =
         generate(prompt).also { onToken(it.text) }
 
-    suspend fun generateWithImage(prompt: String, imagePath: String): GenerationResult =
-        throw ProviderException(
-            ProviderErrorCodes.MODEL_CAPABILITY_MISMATCH,
-            "Provider '$id' does not support image input.",
-        )
+    suspend fun generateWithImage(prompt: String, imagePath: String): GenerationResult = throw noImages()
+
+    fun noImages() = ProviderException(ProviderErrorCodes.MODEL_CAPABILITY_MISMATCH, "Provider '$id' does not support image input.")
 }

@@ -26,18 +26,18 @@ internal class OnDeviceInferenceProvider(
     }
 
     override suspend fun generateStreaming(prompt: String, onToken: (String) -> Unit): GenerationResult =
-        runtime.generate(requireModel(), prompt, onToken)
+        runtime.generate(requireModel(), prompt, onToken = onToken)
 
     /** Uses a specific imported model without changing the owner's active selection. */
-    suspend fun generateStreaming(modelId: String?, prompt: String, onToken: ((String) -> Unit)?): GenerationResult {
+    suspend fun generateStreaming(modelId: String?, prompt: String, imagePath: String? = null, onToken: ((String) -> Unit)?): GenerationResult {
         val model = if (modelId.isNullOrBlank()) requireModel() else modelStore.find(modelId)
             ?: throw ProviderException(ProviderErrorCodes.UNKNOWN_MODEL, "Unknown model ID.")
-        return runtime.generate(model, prompt, onToken)
+        return runtime.generate(model, prompt, imagePath, onToken)
     }
 
     override suspend fun generateWithImage(prompt: String, imagePath: String): GenerationResult {
         val model = requireModel()
-        return runtime.generateWithImage(model, prompt, imagePath)
+        return runtime.generate(model, prompt, imagePath)
     }
 
     private fun requireModel(): RegisteredModel =

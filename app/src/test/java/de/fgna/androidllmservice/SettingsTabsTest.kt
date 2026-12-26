@@ -137,6 +137,21 @@ class SettingsTabsTest {
     }
 
     @Test
+    fun theConnectionTestAlsoTriesAPictureIfTurnedOn() {
+        val store = FakeLanStore(baseUrl = "https://remote.example/v1", model = "m", token = "stored-bearer-token")
+        store.generateOutcome = Result.success(GenerationResult("OK", 0L, 42L, false, "lan", "m"))
+        val provider = FakeLanEndpoint(store)
+        val session = LanEndpointSession(provider, LanProviderState.forProvider(provider), englishTr)
+        fun test() = runBlocking { session.runConnectionTest() }.let { session.status.value }
+        assertEquals("Test passed (42 ms)", test())
+        provider.images = true
+        assertEquals("Test passed (42 ms) · Pictures work", test())
+        provider.imageFailure = ProviderException(ProviderErrorCodes.MODEL_CAPABILITY_MISMATCH, "LAN provider returned HTTP 500")
+        assertTrue(test().startsWith("Test passed (42 ms)\nPictures do not work: "))
+        assertTrue(session.state.discovery.value is CapabilityDiscovery.Discovered)
+    }
+
+    @Test
     fun successfulConnectionTestPublishesDiscoveredCapabilities() {
         val store = FakeLanStore(baseUrl = "https://remote.example/v1", model = "remote-model", token = "stored-bearer-token")
         val provider = FakeLanEndpoint(store)
@@ -282,6 +297,9 @@ internal class FakeLanEndpoint(
 ) : LanEndpointProvider {
     override var temperature: Double? = null
     override var thinking = true
+    override var images = false
+    var imageFailure: Exception? = null
+    override suspend fun checkImages() { imageFailure?.let { throw it } }
     override fun savedBaseUrl(): String = store.baseUrl
     override fun savedFingerprint(): String = store.fingerprint
     override fun hasSavedToken(): Boolean = store.token != null

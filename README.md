@@ -17,10 +17,10 @@ The baseline is intentionally focused: imported `.litertlm` models, local infere
 - Exposes text generation over Binder/AIDL, optionally streamed, and lets clients list and select imported models.
 - Optionally offers an OpenAI-compatible [local HTTP API](docs/LOCAL_HTTP_API.md) (off by default, always token-protected).
 - Unloads the model after five idle minutes to free memory.
-- Exposes image-assisted generation over Binder/AIDL using a `ParcelFileDescriptor`.
+- Exposes image-assisted generation over Binder/AIDL using a `ParcelFileDescriptor`, on the phone and with servers whose model understands pictures.
 - Lets multiple independently signed client apps share the same service-owned runtime and model registration.
 - Uses an explicit Android permission as the client opt-in and access boundary.
-- Provides a tabbed management UI: On-device (model selection, diagnostics and direct prompt testing), Remote (several named servers, each with its own address, token, TLS fingerprint, optional temperature, thinking switch and connection test) and Agents (several named Pydantic AI agents, each with the server it runs on). Endpoint capabilities are discovered by the connection test and shown with explicit undiscovered and failure states; unsaved endpoint drafts are kept while switching tabs. Capability activation per conversation stays in the client app (LocalChat).
+- Provides a tabbed management UI: On-device (model selection, diagnostics and direct prompt testing), Remote (several named servers, each with its own address, token, TLS fingerprint, optional temperature, switches for thinking and pictures, and connection test) and Agents (several named Pydantic AI agents, each with the server it runs on). Endpoint capabilities are discovered by the connection test and shown with explicit undiscovered and failure states; unsaved endpoint drafts are kept while switching tabs. Capability activation per conversation stays in the client app (LocalChat).
 
 ## Architecture
 
@@ -123,7 +123,7 @@ Client apps should treat service availability as optional at runtime and show a 
 
 ## Security and privacy
 
-On-device inference processes prompts and images on the phone. The optional server profiles transmit prompt context to the selected HTTPS server; there is no automatic remote fallback.
+On-device inference processes prompts and images on the phone. The optional server profiles transmit prompt context, including pictures a client attaches, to the selected HTTPS server; there is no automatic remote fallback.
 
 The Binder endpoint is exported because other apps need to bind to it. Access is protected by the custom Android permission required directly on the service component. See [`SECURITY.md`](SECURITY.md) for the trust boundary and reporting guidance.
 

@@ -47,7 +47,7 @@ class LocalApiService : Service() {
                 override fun models() = modelStore.all()
                 override fun activeModel() = modelStore.current()
                 override suspend fun generate(modelId: String, prompt: String, onToken: ((String) -> Unit)?) =
-                    provider.generateStreaming(modelId, prompt, onToken)
+                    provider.generateStreaming(modelId, prompt, onToken = onToken)
             }).also { it.start() }
         }.fold({ LocalApiStatus.Running(config) }, { LocalApiStatus.Failed(it.message ?: it.javaClass.simpleName) })
         if (mutableStatus.value is LocalApiStatus.Failed) {

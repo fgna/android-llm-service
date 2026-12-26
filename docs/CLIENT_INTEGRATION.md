@@ -67,6 +67,14 @@ void generateStreamingWithOptions(String requestId, String profileId, String mod
 
 Like `generateStreaming`, with options for this request as a JSON object or null. `{"thinking": true}` or `false` overrides the owner's setting for the server. Profiles that support it have a boolean `thinking` with that setting in `getProviderProfilesJson()`; the others ignore the option. Unknown options are ignored, too.
 
+### Pictures (API version 6)
+
+```aidl
+void generateStreamingWithImage(String requestId, String profileId, String modelId, String prompt, in ParcelFileDescriptor image, String optionsJson, ILlmStreamCallback callback);
+```
+
+`generateStreamingWithOptions` with one JPEG, PNG or WebP picture. Use it on profiles with `supportsImage`; others answer `MODEL_CAPABILITY_MISMATCH`. For a server the owner states whether its model understands pictures; for `on-device` the value is always true, although a text-only model fails with `GENERATION_FAILURE`. Limits: 32 MiB on the phone, 8 MiB for servers. Smaller is faster, and models scale pictures down anyway. Close your own descriptor after the call returns.
+
 ### Streaming agent answers (API version 3)
 
 ```aidl

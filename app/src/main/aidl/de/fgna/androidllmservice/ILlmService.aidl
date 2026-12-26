@@ -44,4 +44,7 @@ interface ILlmService {
     // API version 5. generateStreaming with options for this request as a JSON object, or null:
     // "thinking" (boolean) overrides the owner's setting on profiles that list "thinking".
     void generateStreamingWithOptions(String requestId, String profileId, String modelId, String prompt, String optionsJson, ILlmStreamCallback callback);
+
+    // API version 6. generateStreamingWithOptions with one JPEG, PNG or WebP picture, on profiles with "supportsImage".
+    void generateStreamingWithImage(String requestId, String profileId, String modelId, String prompt, in ParcelFileDescriptor image, String optionsJson, ILlmStreamCallback callback);
 }
