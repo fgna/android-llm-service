@@ -97,6 +97,24 @@ class LlmBinderServiceTest {
         assertEquals("INVALID_REQUEST", event())
     }
 
+    @Test
+    fun requestOptionsAreCheckedAndUnknownOnesIgnored() {
+        assertEquals(listOf(null, null, true, false), listOf(null, "{\"new\":1}", "{\"thinking\":true}", "{\"thinking\":false}")
+            .map { requestOptions(it).thinking })
+        val callback = object : ILlmStreamCallback.Stub() {
+            override fun onToken(delta: String) = Unit
+            override fun onSuccess(text: String, init: Long, generation: Long, cold: Boolean, provider: String, model: String) { events += "ok" }
+            override fun onError(code: String, message: String) { events += code }
+        }
+        val service = service()
+        for (options in listOf("no json", "{\"thinking\":\"yes\"}")) {
+            service.generateStreamingWithOptions("r", "on-device", null, "hi", options, callback)
+            assertEquals("INVALID_REQUEST", event())
+        }
+        val profile = org.json.JSONArray(service.providerProfilesJson).getJSONObject(0)
+        assertFalse(profile.has("thinking"))
+    }
+
     private class Provider : InferenceProvider {
         val answer = CompletableDeferred<GenerationResult>()
         override val id = ProviderIds.ON_DEVICE

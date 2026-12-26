@@ -40,4 +40,8 @@ interface ILlmService {
 
     // API version 4. getAgentCapabilitiesJson for any agent; agents are the profiles with type "agent".
     String getAgentCapabilitiesForProfile(String profileId);
+
+    // API version 5. generateStreaming with options for this request as a JSON object, or null:
+    // "thinking" (boolean) overrides the owner's setting on profiles that list "thinking".
+    void generateStreamingWithOptions(String requestId, String profileId, String modelId, String prompt, String optionsJson, ILlmStreamCallback callback);
 }

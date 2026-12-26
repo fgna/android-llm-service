@@ -59,6 +59,14 @@ String getAgentCapabilitiesForProfile(String profileId);
 
 Each profile has a `type` (`model` or `agent`) and the name of its `server` (empty for `on-device`). Services older than version 4 omit both; there `agent` is the only agent. All agent methods accept any profile with type `agent`, and `getAgentCapabilitiesJson()` stands for the profile `agent`. Show the server before sending, and do not pass a conversation from one agent to another without asking the user.
 
+### Thinking per request (API version 5)
+
+```aidl
+void generateStreamingWithOptions(String requestId, String profileId, String modelId, String prompt, String optionsJson, ILlmStreamCallback callback);
+```
+
+Like `generateStreaming`, with options for this request as a JSON object or null. `{"thinking": true}` or `false` overrides the owner's setting for the server. Profiles that support it have a boolean `thinking` with that setting in `getProviderProfilesJson()`; the others ignore the option. Unknown options are ignored, too.
+
 ### Streaming agent answers (API version 3)
 
 ```aidl

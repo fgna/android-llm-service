@@ -162,6 +162,7 @@ class NetworkServersTest {
         val all = JSONArray(ProviderRegistry(context, ModelStore(context)).profilesJson())
         val described = (0 until all.length()).map(all::getJSONObject).map { it.getString("id") + "/" + it.getString("type") + "/" + it.getString("server") }
         assertEquals(listOf("on-device/model/", "lan/model/LAN", "agent/agent/LAN"), described)
+        assertEquals(listOf(null, true, null), (0 until all.length()).map { all.getJSONObject(it).opt("thinking") }) // Only a server's model can be told to.
     }
 
     @Test
