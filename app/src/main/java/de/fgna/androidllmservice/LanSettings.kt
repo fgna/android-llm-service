@@ -15,7 +15,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
@@ -31,7 +30,7 @@ internal fun LanSettings(provider: LanEndpointProvider, state: LanProviderState,
     var fingerprint by state.fingerprint
     var token by state.token
     var temperature by state.temperature
-    var showAdvanced by rememberSaveable(provider.id) { mutableStateOf(false) }
+    var showAdvanced by remember(provider.id) { mutableStateOf(false) }
     val session = remember(provider.id) { LanEndpointSession(provider, state, tr) }
     val scope = rememberCoroutineScope()
     fun saveAndTest(save: () -> Unit) {

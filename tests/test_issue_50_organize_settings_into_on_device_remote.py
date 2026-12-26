@@ -42,7 +42,7 @@ class Issue50SettingsTabsTest(unittest.TestCase):
     def test_agents_tab_uses_agent_provider_settings_and_capabilities(self):
         source = read("AppScreen.kt")
         self.assertIn("AgentsCard(network, ::tr)", source)
-        self.assertIn("AgentCapabilities(agentState, tr)", read("AgentsCard.kt"))
+        self.assertIn("capabilityText(agentState.discovery.value, tr)", read("AgentsCard.kt"))
 
     def test_network_form_drafts_are_retained_across_tab_navigation(self):
         self.assertIn("remember(servers) { NetworkSettingsState(servers) }", read("AppScreen.kt"))
@@ -56,17 +56,17 @@ class Issue50SettingsTabsTest(unittest.TestCase):
         state_source = read("LanProviderState.kt")
         for fragment in ("NotConfigured", "Untested", "Discovered", "Failed"):
             self.assertIn(fragment, state_source)
-        lan_settings = read("LanSettings.kt")
-        self.assertIn("capabilityDiscoveredByConnectionTest(result.modelName)", lan_settings)
-        self.assertIn("CapabilityDiscovery.Failed(lanDiagnostic(failure))", lan_settings)
-        self.assertIn("state.discovery.value", lan_settings)
-        self.assertNotIn("supportedCapabilityNames", lan_settings)
-        self.assertIn("when (discovery)", lan_settings)
+        session = read("LanEndpointSession.kt")
+        self.assertIn("capabilityDiscoveredByConnectionTest(result.modelName)", session)
+        self.assertIn("CapabilityDiscovery.Failed(lanDiagnostic(failure))", session)
+        self.assertIn("state.discovery.value", session)
+        self.assertNotIn("supportedCapabilityNames", session + read("AgentsCard.kt"))
+        self.assertIn("when (discovery)", session)
 
     def test_connection_and_save_behavior_is_delegated_to_the_endpoint_session(self):
         lan_settings = read("LanSettings.kt")
         self.assertIn("remember(provider.id) { LanEndpointSession(provider, state, tr) }", lan_settings)
-        self.assertIn("onClick = { session.save(); onSaved() }", lan_settings)
+        self.assertIn("saveAndTest(session::save)", lan_settings)
         self.assertIn("scope.launch { session.runConnectionTest() }", lan_settings)
 
     def test_settings_ui_consumes_the_endpoint_provider_seam(self):
@@ -78,10 +78,8 @@ class Issue50SettingsTabsTest(unittest.TestCase):
         self.assertIn("fun endpoint(serverId: String): LanEndpointProvider", read("NetworkServers.kt"))
 
     def test_capability_display_mapping_drives_the_agents_tab(self):
-        lan_settings = read("LanSettings.kt")
-        self.assertIn("capabilityDiscoveryDisplay(state.discovery.value, tr)", lan_settings)
-        self.assertIn("display.modelName", lan_settings)
-        self.assertIn("display.lines.forEach", lan_settings)
+        self.assertIn("fun capabilityText(discovery: CapabilityDiscovery, tr: Tr)", read("LanEndpointSession.kt"))
+        self.assertIn("capabilityText(agentState.discovery.value, tr)?.let", read("AgentsCard.kt"))
 
     def test_behavioral_regression_tests_drive_production_session_and_state(self):
         tests = (
@@ -105,13 +103,16 @@ class Issue50SettingsTabsTest(unittest.TestCase):
             "LanEndpointSession(",
             "runConnectionTest()",
             "session.save()",
-            "capabilityDiscoveryDisplay(",
+            "capabilityText(",
         ):
             self.assertIn(fragment, tests)
 
     def test_network_access_control_is_preserved_for_both_network_tabs(self):
         source = read("AppScreen.kt")
-        self.assertGreaterEqual(source.count("NetworkAccessCard(networkGranted"), 2)
+        # One switch, in the branch that both network tabs share.
+        shared = source[source.index("else -> {"):]
+        self.assertLess(shared.index("NetworkAccessCard(networkGranted"), shared.index("ServersCard(network"))
+        self.assertLess(shared.index("NetworkAccessCard(networkGranted"), shared.index("AgentsCard(network"))
         self.assertIn("networkGrant.revoke()", source)
         self.assertIn("networkGrant.grant()", source)
 
@@ -124,21 +125,21 @@ class Issue50SettingsTabsTest(unittest.TestCase):
     def test_remote_and_agents_settings_keep_endpoint_model_auth_tls_and_test(self):
         source = read("LanSettings.kt")
         for fragment in (
-            "HTTPS URL",
-            "Bearer token",
-            "SHA-256 certificate fingerprint",
+            "Address",
+            "Token (saved)",
+            "Certificate fingerprint (SHA-256)",
             "Verbindung testen",
         ):
             self.assertIn(fragment, source)
 
     def test_capability_activation_stays_in_localchat(self):
-        source = read("LanSettings.kt")
+        source = read("GuideScreen.kt")
         self.assertIn(
-            "Die Aktivierung von Fähigkeiten pro Konversation erfolgt in LocalChat.",
+            "Schalte die Fähigkeiten in LocalChat pro Chat ein.",
             source,
         )
         self.assertIn(
-            "Capability activation per conversation happens in LocalChat.",
+            "Turn on the capabilities in LocalChat for each chat.",
             source,
         )
 
