@@ -1,8 +1,8 @@
 # Android LLM Service
 
-A small Android service that provides one shared on-device LLM runtime to multiple apps through Binder/AIDL.
+An independently installable Android inference service that provides a shared on-device LLM runtime to multiple apps through Binder/AIDL and an optional token-protected local HTTP API.
 
-Android LLM Service keeps local inference behind one stable Android-facing boundary. Client apps can submit text or image-assisted prompts without embedding their own LiteRT-LM runtime or maintaining another multi-gigabyte model copy.
+Android LLM Service manages models and inference centrally. It can be installed, configured and tested on its own; no chat app is required. Compatible apps such as TaskOS, Personal Library and LocalChat are independent clients of the same service. Client apps can submit text or image-assisted prompts without embedding their own LiteRT-LM runtime or maintaining another multi-gigabyte model copy.
 
 The baseline is intentionally focused: imported `.litertlm` models, local inference on the phone, a Binder/AIDL API, diagnostics, permission-based client access, and a small management UI. The optional LAN text provider uses authenticated HTTPS; external API providers are not required for the on-device baseline.
 
@@ -20,23 +20,23 @@ The baseline is intentionally focused: imported `.litertlm` models, local infere
 - Exposes image-assisted generation over Binder/AIDL using a `ParcelFileDescriptor`, on the phone and with servers whose model understands pictures.
 - Lets multiple independently signed client apps share the same service-owned runtime and model registration.
 - Uses an explicit Android permission as the client opt-in and access boundary.
-- Provides a tabbed management UI: Phone (models, a question to try them and the local HTTP API), Servers (several named servers, each with its own address, token, TLS fingerprint, optional temperature, switches for thinking and pictures, and connection test) and Agents (several named Pydantic AI agents, each with the server it runs on). Endpoint capabilities are discovered by the connection test and shown with explicit undiscovered and failure states; unsaved endpoint drafts are kept while switching tabs. Capability activation per conversation stays in the client app (LocalChat).
+- Provides a tabbed management UI: Phone (models, a question to try them and the local HTTP API), Servers (several named servers, each with its own address, token, TLS fingerprint, optional temperature, switches for thinking and pictures, and connection test) and Agents (several named Pydantic AI agents, each with the server it runs on). Endpoint capabilities are discovered by the connection test and shown with explicit undiscovered and failure states; unsaved endpoint drafts are kept while switching tabs. Capability activation per conversation stays in the client app. Network profiles currently have a separate, LocalChat-specific authorization restriction (see Client access below).
 
 ## Architecture
 
 ```text
-Client app
-   │
-   │ Binder / AIDL + permission
-   ▼
-Android LLM Service
-   │
-   │ LiteRT-LM
-   ▼
-Registered .litertlm model
+TaskOS     Personal Library     LocalChat     Other compatible apps
+   │              │                │                 │
+   └──────────────┴────────────────┴─────────────────┘
+                          │ Binder / AIDL + permission
+                          ▼
+                  Android LLM Service
+                          │ LiteRT-LM
+                          ▼
+                  Registered .litertlm model
 ```
 
-Typical clients include apps such as Personal Library or TaskOS. They keep their product-specific logic while delegating local inference to this service.
+Clients keep their own user interface, workflows and data while delegating inference to the service. They do not need to install LocalChat, embed the runtime, or store another model copy. Other local programs can optionally use the token-protected HTTP API.
 
 ## Requirements
 
@@ -113,7 +113,7 @@ See [`docs/CLIENT_INTEGRATION.md`](docs/CLIENT_INTEGRATION.md) for the binding c
 
 Client apps declare `de.fgna.androidllmservice.permission.BIND_LLM_SERVICE` in their manifest. The permission uses Android's `normal` protection level so independently signed apps can request it. The exported Binder service itself requires that permission, so apps that do not declare it cannot bind.
 
-The normal Binder permission allows on-device inference. Network inference requires an explicit owner grant to the installed LocalChat signing identity. Network configuration belongs to Android LLM Service, not client apps.
+The normal Binder permission allows on-device inference for compatible clients independently of LocalChat. The optional local HTTP API has its own token. Remote server and agent inference currently require an explicit owner grant to the installed LocalChat signing identity; other clients cannot use these network profiles yet. Network configuration belongs to Android LLM Service.
 
 ## API compatibility
 
