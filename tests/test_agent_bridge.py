@@ -1,8 +1,10 @@
 """Offline contract tests. These fixtures never call a provider or load user credentials."""
 import json
+import configparser
 import os
 import subprocess
 import sys
+import shlex
 import tempfile
 import threading
 import time
@@ -161,6 +163,44 @@ class HostProtocolTest(unittest.TestCase):
             self.assertNotIn("secret-fixture", "".join(p.read_text() for p in folder.iterdir()))
             with self.assertRaises(FileExistsError):
                 generate(engine, folder)
+
+    def test_setup_unit_allows_the_unprivileged_pid_namespace_proc_mount(self):
+        from tools.agent_bridge.setup import generate
+        for engine in ("codex", "claude", "opencode"):
+            with self.subTest(engine=engine):
+                folder = generate(engine, Path(self.folder.name, engine))
+                unit = configparser.ConfigParser(interpolation=None)
+                unit.read(folder / "llm-agent-bridge.service")
+                service = unit["Service"]
+                # Locked /proc submounts prevent bwrap's fresh procfs mount in a user namespace.
+                self.assertFalse(service.getboolean("ProtectKernelTunables", fallback=False))
+                self.assertEqual(service["User"], "llmagent")
+                self.assertTrue(service.getboolean("NoNewPrivileges"))
+                self.assertEqual(service["ProtectSystem"], "strict")
+                self.assertTrue(service.getboolean("ProtectHome"))
+                profile = json.loads((folder / "config.json").read_text())["profiles"][0]
+                adapter = Adapter(engine, "model", profile["version"], profile["executable"])
+                command = adapter.sandbox_command("/tmp/request", "/tmp/auth")
+                self.assertIn("--unshare-user", command)
+                self.assertIn("--unshare-pid", command)
+                self.assertIn("--unshare-net", command)
+                self.assertEqual(command[command.index("--proc") + 1], "/proc")
+                self.assertEqual(command[command.index("--cap-drop") + 1], "ALL")
+
+    def test_setup_npm_install_places_each_engine_at_its_configured_path(self):
+        from tools.agent_bridge.setup import generate
+        for engine in ("codex", "claude", "opencode"):
+            with self.subTest(engine=engine):
+                folder = generate(engine, Path(self.folder.name, engine))
+                commands = [shlex.split(line) for line in (folder / "README.txt").read_text().splitlines()
+                            if line.strip().startswith("sudo npm install ")]
+                self.assertEqual(len(commands), 1)
+                command = commands[0]
+                self.assertIn("-g", command)  # Local installs put bins in node_modules/.bin instead.
+                prefix = Path(command[command.index("--prefix") + 1])
+                profile = json.loads((folder / "config.json").read_text())["profiles"][0]
+                self.assertEqual(prefix / "bin" / engine, Path(profile["executable"]))
+                self.assertTrue(command[-1].endswith("@" + profile["version"]))
 
     def test_proxy_denies_unlisted_network_and_arbitrary_http(self):
         from tools.agent_bridge.proxy import proxy_handler

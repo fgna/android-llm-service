@@ -26,12 +26,12 @@ Group=llmagent
 WorkingDirectory=/opt/llm-agent-bridge
 ExecStart=/usr/bin/python3 -m tools.agent_bridge.server --config /var/lib/llmagent/config.json
 Environment=AGENT_BRIDGE_UNIT=1
+# Leave /proc free of locked submounts so unprivileged bwrap can mount fresh procfs.
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
-ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
 RestrictSUIDSGID=yes
@@ -57,7 +57,7 @@ refuses to overwrite it. Review these files before taking the following explicit
    CLI {VERSIONS[engine]} using its supported official installer. For Debian/Ubuntu and a supported
    npm host architecture, review and explicitly run:
    sudo apt-get install python3 bubblewrap ca-certificates nodejs npm
-   sudo npm install --prefix /opt/agent-cli {package}@{VERSIONS[engine]}
+   sudo npm install -g --prefix /opt/agent-cli {package}@{VERSIONS[engine]}
    The generated executable is /opt/agent-cli/bin/{engine}. You may instead install an official native
    build and set executable to its exact path under /opt/agent-cli. Never auto-upgrade this runtime.
    Use that fixed entry point, with
@@ -93,6 +93,9 @@ refuses to overwrite it. Review these files before taking the following explicit
    fingerprint over a trusted channel: openssl x509 -in server.crt -noout -fingerprint -sha256
    Never put a secret in a shell argument, generated command, log, diagnostic report or source control.
 6. Review/install the systemd unit yourself; no enable/start command is generated or executed here.
+   ProtectKernelTunables is intentionally omitted: its locked /proc submounts would prevent
+   unprivileged bwrap from mounting fresh procfs in the user/PID namespace. The unit retains
+   NoNewPrivileges, ProtectSystem and ProtectHome; bwrap still drops all capabilities.
    Before a provider call, validate isolation under that exact unit: process uid is unprivileged;
    bwrap mount namespace cannot read a private sentinel outside /usr, /opt/agent-cli and request state;
    direct network access fails, CONNECT to an unlisted authority fails; request state disappears;

@@ -27,7 +27,7 @@ and a pinned CLI installed under `/opt/agent-cli` are required. On Debian/Ubuntu
 the owner can install OS prerequisites with `sudo apt-get install python3 bubblewrap
 ca-certificates nodejs npm`. Use the selected CLI's supported installer and exact
 version; npm installations, if supported for the host architecture, can use
-`sudo npm install --prefix /opt/agent-cli @openai/codex@0.162.1`,
+`sudo npm install -g --prefix /opt/agent-cli @openai/codex@0.162.1`,
 `@anthropic-ai/claude-code@2.1.358`, or `opencode-ai@1.19.6`, respectively.
 The resulting entry point is under `/opt/agent-cli/bin`; configure `executable`
 to that path. The whole runtime must be in `/usr` or `/opt/agent-cli`, with no
@@ -51,6 +51,11 @@ Restore the reviewed bridge ExecStart afterward. The probe checks filesystem,
 host-loopback denial, denied CONNECT and disposable state. Also validate process
 cancellation under that host's kernel/systemd policy before accepting real data.
 Failure is a resumable checkpoint, never a reason to bypass sandbox options.
+
+The unit omits `ProtectKernelTunables=yes` because its locked `/proc` submounts
+prevent bubblewrap's unprivileged user/PID namespace from mounting fresh procfs.
+The service retains `NoNewPrivileges=yes`, `ProtectSystem=strict` and
+`ProtectHome=yes`, and bubblewrap drops all capabilities.
 
 The CLI runs in a mount/PID/user/network namespace with fresh HOME/XDG directories,
 empty `/work`, dropped capabilities, no developer filesystem and only its own
