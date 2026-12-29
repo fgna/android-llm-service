@@ -38,6 +38,7 @@ internal data class ProviderProfile(
     val agent: Boolean = false,
     /** Whether the model may reason before it answers; null if a request cannot choose. */
     val thinking: Boolean? = null,
+    val engine: String? = null,
 )
 
 internal object ProviderErrorCodes {

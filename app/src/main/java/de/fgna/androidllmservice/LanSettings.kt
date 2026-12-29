@@ -24,7 +24,7 @@ import kotlinx.coroutines.launch
 
 /** The form of one server. [advanced] comes below the settings that are needed rarely. */
 @Composable
-internal fun LanSettings(provider: LanEndpointProvider, state: LanProviderState, tr: Tr, onSaved: () -> Unit = {}, advanced: @Composable () -> Unit = {}) {
+internal fun LanSettings(provider: LanEndpointProvider, state: LanProviderState, tr: Tr, onSaved: () -> Unit = {}, allowPromptTest: Boolean = true, advanced: @Composable () -> Unit = {}) {
     var url by state.url
     var model by state.model
     var fingerprint by state.fingerprint
@@ -36,7 +36,7 @@ internal fun LanSettings(provider: LanEndpointProvider, state: LanProviderState,
     fun saveAndTest(save: () -> Unit) {
         save()
         onSaved()
-        if (session.pendingCertificate.value == null && !session.failed.value) scope.launch { session.runConnectionTest() }
+        if (allowPromptTest && session.pendingCertificate.value == null && !session.failed.value) scope.launch { session.runConnectionTest() }
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         val field = Modifier.fillMaxWidth()
@@ -55,12 +55,12 @@ internal fun LanSettings(provider: LanEndpointProvider, state: LanProviderState,
             advanced()
         }
         // One button: whatever was changed is saved first, because the test uses only saved settings.
-        val test = session.ready.value && !session.unsaved
+        val test = allowPromptTest && session.ready.value && !session.unsaved
         Button(
             modifier = field,
             enabled = !session.busy.value && (test || state.temperatureValid && url.isNotBlank() && model.isNotBlank() && (token.isNotBlank() || session.tokenSaved.value)),
             onClick = { if (test) scope.launch { session.runConnectionTest() } else saveAndTest(session::save) },
-        ) { Text(if (test) tr("Verbindung testen", "Test connection") else tr("Speichern und testen", "Save and test")) }
+        ) { Text(if (!allowPromptTest) tr("Verbindung speichern", "Save connection") else if (test) tr("Verbindung testen", "Test connection") else tr("Speichern und testen", "Save and test")) }
         if (session.status.value.isNotEmpty() && (session.failed.value || !session.unsaved)) Hint(session.status.value, error = session.failed.value)
     }
     session.pendingCertificate.value?.let { change ->

@@ -31,7 +31,7 @@ internal class ProviderRegistry(context: Context, private val modelStore: ModelS
 
     fun profilesJson(includeNetwork: Boolean = true): String {
         val array = JSONArray()
-        val network = if (includeNetwork) servers.servers().filter { it.offered }.map { servers.endpoint(it.id) } + servers.agents().map { servers.agentEndpoint(it.id) } else emptyList()
+        val network = if (includeNetwork) servers.servers().filter { it.offered }.map { servers.endpoint(it.id) } + servers.agents().filter { it.enabled }.map { servers.agentEndpoint(it.id) } else emptyList()
         (listOf(onDevice) + network).map { it.profile() }.forEach { profile ->
             array.put(
                 JSONObject()
@@ -43,6 +43,7 @@ internal class ProviderRegistry(context: Context, private val modelStore: ModelS
                     .put("supportsImage", profile.supportsImage)
                     .put("type", if (profile.agent) "agent" else "model")
                     .put("server", profile.server)
+                    .apply { if (profile.engine != null) put("engine", profile.engine) }
                     .apply { if (profile.thinking != null) put("thinking", profile.thinking) },
             )
         }
