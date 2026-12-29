@@ -132,16 +132,33 @@ class Issue50SettingsTabsTest(unittest.TestCase):
         ):
             self.assertIn(fragment, source)
 
-    def test_capability_activation_stays_in_localchat(self):
+    def test_capability_activation_stays_in_client_app(self):
         source = read("GuideScreen.kt")
         self.assertIn(
-            "Schalte die Fähigkeiten in LocalChat pro Chat ein.",
+            "Aktiviere die Fähigkeiten pro Unterhaltung in der Client-App.",
             source,
         )
         self.assertIn(
-            "Turn on the capabilities in LocalChat for each chat.",
+            "Enable capabilities per conversation in the client app.",
             source,
         )
+
+    def test_help_describes_standalone_local_inference_and_current_remote_limit(self):
+        source = read("GuideScreen.kt")
+        for text in (
+            "Teste das Modell direkt hier",
+            "Test the model here under Try it",
+            "LocalChat ist optional",
+            "LocalChat is optional",
+            "Der Netzwerkzugriff ist derzeit auf explizit freigegebenes LocalChat beschränkt.",
+            "Network access is currently restricted to explicitly authorized LocalChat.",
+        ):
+            self.assertIn(text, source)
+        self.assertNotIn("Öffne LocalChat und schreibe los.", source)
+        self.assertNotIn("Open LocalChat and start writing.", source)
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("no chat app is required", readme)
+        self.assertIn("other clients cannot use these network profiles yet", readme)
 
     def test_saved_settings_and_credentials_are_not_migrated(self):
         source = read("LanInferenceProvider.kt") + read("NetworkServers.kt")
