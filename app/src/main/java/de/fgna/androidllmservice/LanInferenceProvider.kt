@@ -61,8 +61,13 @@ internal suspend fun readLanResponse(
         val body = (if (status in 200..299) connection.inputStream else connection.errorStream)
             ?.bufferedReader(Charsets.UTF_8)
             ?.use { reader ->
-                if (events == null) return@use reader.readText()
-                while (continuation.isActive && !events.finished) events.line(reader.readLine() ?: break)
+                if (events == null) return@use readBoundedLanText(reader)
+                var remaining = MAX_LAN_RESPONSE_CHARS
+                while (continuation.isActive && !events.finished) {
+                    val line = readBoundedLanLine(reader, remaining) ?: break
+                    remaining -= line.length + 1
+                    events.line(line)
+                }
                 if (continuation.isActive) chatResponse(events.result()) else ""
             }
             .orEmpty()
@@ -157,6 +162,8 @@ internal interface LanEndpointProvider {
 
     /** What the server can do beyond answering text. */
     suspend fun extraCapabilities(): List<String> = emptyList()
+
+    suspend fun inspectAgent(): JSONObject = error("Agent adapter inspection unavailable")
 }
 
 /** One server with its own [preferences]. With [agentModel] it speaks to the agent service instead of a plain model. */
@@ -167,6 +174,8 @@ internal class LanInferenceProvider(
     private val agentModel: String? = null,
     private val server: String = label,
     private val encrypt: (String) -> String = LanTokenCipher::encrypt,
+    private val engine: AgentEngine? = null,
+    private val enabled: Boolean = true,
 ) : InferenceProvider, LanEndpointProvider {
     private val agent = agentModel != null
 
@@ -176,10 +185,11 @@ internal class LanInferenceProvider(
             id = id,
             label = label,
             modelName = config.normalizedModel,
-            ready = config.isValid && isSecureLanUrl(config.normalizedBaseUrl) && preferences.contains(KEY_TOKEN),
+            ready = enabled && config.isValid && isSecureLanUrl(config.normalizedBaseUrl) && preferences.contains(KEY_TOKEN),
             supportsImage = !agent && images,
             server = server,
             agent = agent,
+            engine = engine?.id,
             thinking = if (agent) null else thinking,
         )
     }
@@ -265,7 +275,7 @@ internal class LanInferenceProvider(
             val snapshot = preferences.all
         val config = currentConfig(snapshot)
         val encrypted = snapshot[KEY_TOKEN] as? String
-        if (!config.isValid || !isSecureLanUrl(config.normalizedBaseUrl) || encrypted == null) {
+        if (!enabled || !config.isValid || !isSecureLanUrl(config.normalizedBaseUrl) || encrypted == null) {
             throw ProviderException(
                 ProviderErrorCodes.PROVIDER_NOT_READY,
                 "LAN provider requires HTTPS and owner-configured credentials.",
@@ -281,6 +291,7 @@ internal class LanInferenceProvider(
             thinking = agent || thinking ?: thinkingByDefault, thinkingByDefault = agent || thinkingByDefault, image = image)
 
         if (agent) {
+            if (engine != null) request.put("engine", engine.id)
             request.put("capabilities", capabilities)
             if (publicQuery != null) request.put("public_query", publicQuery)
         }
@@ -309,12 +320,15 @@ internal class LanInferenceProvider(
         val (status, responseBody) = postWithStreamingFallback(onToken?.let { emit -> ChatStream { streamed = true; emit(it) } }, ::post)
         if (status !in 200..299) {
                 throw ProviderException(
-                    classifyLanHttpFailure(responseBody),
+                    agentFailureCode(status, responseBody) ?: classifyLanHttpFailure(responseBody),
                     "LAN provider returned HTTP $status after ${elapsedMillis(started)} ms",
                 )
             }
 
-            val text = JSONObject(responseBody)
+            val response = JSONObject(responseBody)
+            if (engine != null && (response.optString("engine") != engine.id || response.optString("model") != resolvedModel))
+                throw ProviderException("ENGINE_MISMATCH", "Unexpected agent engine or model")
+            val text = response
                 .getJSONArray("choices")
                 .getJSONObject(0)
                 .getJSONObject("message")
@@ -328,7 +342,7 @@ internal class LanInferenceProvider(
             generationMillis = elapsedMillis(started),
             coldStart = false,
             providerId = id,
-            modelName = resolvedModel,
+            modelName = if (engine == null) resolvedModel else response.getString("model"),
         )
         } catch (failure: IOException) {
             throw ProviderException(
@@ -339,6 +353,15 @@ internal class LanInferenceProvider(
         }
     }
 
+    override suspend fun inspectAgent(): JSONObject {
+        val adapter = JSONObject(discoverCapabilities()).optJSONObject("adapter")
+            ?: throw ProviderException("ENGINE_UNAVAILABLE", "Adapter unavailable")
+        if (adapter.optInt("adapter_version") != 1) throw ProviderException("VERSION_UNSUPPORTED", "Adapter version unsupported")
+        val status = adapter.optString("status")
+        if (status != "ready") throw ProviderException(status.takeIf { it in setOf("ENGINE_UNAVAILABLE", "VERSION_UNSUPPORTED", "AUTH_REQUIRED", "ISOLATION_REQUIRED") } ?: "RUNTIME_FAILURE", "Agent prerequisite incomplete")
+        return adapter
+    }
+
     override suspend fun extraCapabilities(): List<String> {
         if (!agent) return emptyList()
         val ids = JSONObject(discoverCapabilities()).getJSONArray("capabilities")
@@ -347,6 +370,7 @@ internal class LanInferenceProvider(
 
     suspend fun discoverCapabilities(): String = withContext(Dispatchers.IO) {
         check(agent)
+        if (!enabled) throw ProviderException(ProviderErrorCodes.PROVIDER_NOT_READY, "Agent is disabled.")
         val snapshot = preferences.all
         val config = currentConfig(snapshot)
         require(config.isValid && isSecureLanUrl(config.normalizedBaseUrl))
@@ -360,20 +384,22 @@ internal class LanInferenceProvider(
             readTimeout = 5000
         }
         val response = readLanResponse(connection)
-        check(response.status in 200..299) { "Capability discovery failed" }
+        if (response.status !in 200..299) throw ProviderException(agentFailureCode(response.status, response.body) ?: "TRANSPORT_FAILURE", "HTTP ${response.status}")
         val models = JSONObject(response.body).getJSONArray("data")
         for (i in 0 until models.length()) {
             val model = models.getJSONObject(i)
-            if (model.optString("id") == agentModel) return@withContext JSONObject()
+            if (model.optString("id") == agentModel && (engine == null || model.optString("engine") == engine.id)) return@withContext JSONObject()
                 // An agent without this list simply answers text.
                 .put("capabilities", model.optJSONArray("capabilities") ?: JSONArray())
-                .put("max_enabled_capabilities", model.optInt("max_enabled_capabilities")).toString()
+                .put("max_enabled_capabilities", model.optInt("max_enabled_capabilities"))
+                .apply { if (engine != null) put("adapter", model) }.toString()
         }
-        error("The server offers no agent with this ID")
+        throw ProviderException("ENGINE_UNAVAILABLE", "The server offers no matching engine and agent ID")
     }
 
     private suspend fun resolveModel(config: LanProviderConfig, token: String, pin: String): String {
         if (!config.normalizedModel.equals(AUTO_MODEL, ignoreCase = true)) return config.normalizedModel
+        if (engine != null) throw ProviderException(ProviderErrorCodes.MODEL_CAPABILITY_MISMATCH, "Explicit model ID required.")
 
         val connection = (URL(modelsUrl(config.normalizedBaseUrl)).openConnection() as javax.net.ssl.HttpsURLConnection).apply {
             if (pin.isNotBlank()) sslSocketFactory = pinnedLanSocketFactory(pin)
@@ -445,3 +471,34 @@ internal fun isSecureLanUrl(value: String): Boolean = runCatching {
     uri.scheme == "https" && !uri.host.isNullOrBlank() && uri.userInfo == null &&
         uri.query == null && uri.fragment == null && (uri.port == -1 || uri.port in 1..65535)
 }.getOrDefault(false)
+
+/** Only bounded protocol codes cross the diagnostic boundary; never surface CLI stderr or provider bodies. */
+internal fun agentFailureCode(status: Int, body: String): String? {
+    val code = runCatching { JSONObject(body).optJSONObject("error")?.optString("code") }.getOrNull()
+    return code?.takeIf { it in setOf("ENGINE_UNAVAILABLE", "VERSION_UNSUPPORTED", "AUTH_REQUIRED", "ENTITLEMENT_REQUIRED", "QUOTA_EXCEEDED", "RUNTIME_FAILURE", "ISOLATION_REQUIRED", "OUTPUT_LIMIT", "TIMEOUT", "BUSY", "SYNTHETIC_ONLY") }
+        ?: when (status) { 401, 403 -> "TRANSPORT_AUTH_REQUIRED"; 429 -> "QUOTA_EXCEEDED"; 504 -> "TIMEOUT"; else -> null }
+}
+
+internal const val MAX_LAN_RESPONSE_CHARS = 2 * 1024 * 1024
+
+internal fun readBoundedLanText(reader: java.io.Reader, limit: Int = MAX_LAN_RESPONSE_CHARS): String {
+    val result = StringBuilder()
+    val buffer = CharArray(4096)
+    while (true) {
+        val count = reader.read(buffer, 0, minOf(buffer.size, limit - result.length + 1))
+        if (count < 0) return result.toString()
+        if (result.length + count > limit) throw ProviderException("OUTPUT_LIMIT", "Server response exceeds the limit.")
+        result.append(buffer, 0, count)
+    }
+}
+
+internal fun readBoundedLanLine(reader: java.io.Reader, limit: Int): String? {
+    val result = StringBuilder()
+    while (true) {
+        val next = reader.read()
+        if (next < 0) return result.toString().removeSuffix("\r").takeIf { result.isNotEmpty() }
+        if (result.length >= limit) throw ProviderException("OUTPUT_LIMIT", "Server response exceeds the limit.")
+        if (next == '\n'.code) return result.toString().removeSuffix("\r")
+        result.append(next.toChar())
+    }
+}

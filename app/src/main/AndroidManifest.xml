@@ -16,6 +16,7 @@
 
     <queries>
         <package android:name="de.fgna.localchat" />
+        <intent><action android:name="de.fgna.androidllmservice.CLIENT" /></intent>
     </queries>
 
     <application

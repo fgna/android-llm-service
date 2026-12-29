@@ -12,13 +12,21 @@ internal data class NetworkServer(val id: String, val name: String, val offered:
  * An AI tool that runs on a server; clients see it as a profile with the same ID. [model] is the name
  * under which the server offers it. [serverId] is null until the owner has chosen a server.
  */
-internal data class NetworkAgent(val id: String, val name: String, val serverId: String?, val model: String = NetworkServers.AGENT_MODEL)
+internal enum class AgentEngine(val id: String, val title: String) {
+    CODEX("codex", "Codex"), CLAUDE("claude", "Claude Code"), OPENCODE("opencode", "OpenCode");
+    companion object { fun fromId(id: String) = entries.firstOrNull { it.id == id } }
+}
+
+internal data class NetworkAgent(val id: String, val name: String, val serverId: String?, val model: String = NetworkServers.AGENT_MODEL,
+    val engine: AgentEngine? = null, val enabled: Boolean = true)
 
 /** What the settings screen needs to manage servers and the agents that run on them. */
 internal interface ServerCatalog {
     fun servers(): List<NetworkServer>
     fun endpoint(serverId: String): LanEndpointProvider
     fun add(name: String): NetworkServer
+    fun addForSetup(name: String): NetworkServer = error("Setup is unavailable")
+    fun createAgent(name: String, serverId: String, model: String, engine: AgentEngine): NetworkAgent = error("Setup is unavailable")
     fun rename(serverId: String, name: String)
     fun setOffered(serverId: String, offered: Boolean)
 
@@ -26,6 +34,7 @@ internal interface ServerCatalog {
     fun remove(serverId: String)
 
     fun agents(): List<NetworkAgent>
+    fun previewAgent(serverId: String, model: String, engine: AgentEngine): LanEndpointProvider = endpoint(serverId)
     fun agentEndpoint(agentId: String): LanEndpointProvider
     fun addAgent(name: String): NetworkAgent
 
@@ -77,6 +86,20 @@ internal class NetworkServers(
         added
     }
 
+    override fun addForSetup(name: String): NetworkServer = change { servers ->
+        val added = NetworkServer("lan-" + newId(), validName(name, servers.map { it.name }), offered = false)
+        save(servers + added)
+        added
+    }
+
+    override fun createAgent(name: String, serverId: String, model: String, engine: AgentEngine): NetworkAgent = change { servers ->
+        require(servers.any { it.id == serverId }) { "Unknown server." }
+        require(model.trim().length in 1..MAX_MODEL_LENGTH && !model.trim().equals("auto", true) && model.none(Char::isISOControl)) { "Invalid agent ID." }
+        val agent = NetworkAgent("agent-" + newId(), validName(name, agents().map { it.name }), serverId, model.trim(), engine, enabled = false)
+        saveAgents(agents() + agent)
+        agent
+    }
+
     override fun rename(serverId: String, name: String) = change { servers ->
         val clean = validName(name, taken = servers.filterNot { it.id == find(serverId).id }.map { it.name })
         save(servers.map { if (it.id == serverId) it.copy(name = clean) else it })
@@ -101,8 +124,17 @@ internal class NetworkServers(
             ?: return listOf(NetworkAgent(AGENT, "Pydantic AI", (index.getString(KEY_AGENT_SERVER, null) ?: AGENT_SERVER).takeIf { it in known }))
         val array = JSONArray(stored)
         return (0 until array.length()).map(array::getJSONObject).map { item ->
-            NetworkAgent(item.getString("id"), item.getString("name"), item.optString("server").takeIf { it in known }, item.getString("model"))
+            val engineId = item.optString("engine")
+            val engine = AgentEngine.fromId(engineId)
+            NetworkAgent(item.getString("id"), item.getString("name"), item.optString("server").takeIf { it in known }, item.getString("model"),
+                engine, item.optBoolean("enabled", true) && (engineId.isBlank() || engine != null))
         }
+    }
+
+    override fun previewAgent(serverId: String, model: String, engine: AgentEngine): LanInferenceProvider {
+        val server = find(serverId)
+        return LanInferenceProvider(settings(serverId), id = "setup-preview", label = engine.title,
+            agentModel = model, server = server.name, encrypt = encrypt, engine = engine)
     }
 
     override fun agentEndpoint(agentId: String): LanInferenceProvider =
@@ -113,7 +145,7 @@ internal class NetworkServers(
         val agent = agents().firstOrNull { it.id == agentId } ?: return null
         val server = servers().firstOrNull { it.id == agent.serverId }
         return LanInferenceProvider(settings(server?.id ?: NO_SERVER), id = agent.id, label = agent.name,
-            agentModel = agent.model, server = server?.name.orEmpty(), encrypt = encrypt)
+            agentModel = agent.model, server = server?.name.orEmpty(), encrypt = encrypt, engine = agent.engine, enabled = agent.enabled)
     }
 
     override fun addAgent(name: String): NetworkAgent = change {
@@ -127,6 +159,7 @@ internal class NetworkServers(
         require(others.size < agents().size) { "Unknown agent." }
         require(agent.serverId == null || servers.any { it.id == agent.serverId }) { "Unknown server." }
         val model = agent.model.trim()
+        require(agent.engine == null || !model.equals("auto", true)) { "Explicit model ID required." }
         require(model.length in 1..MAX_MODEL_LENGTH && model.none(Char::isISOControl)) { "Invalid agent ID." }
         val clean = agent.copy(name = validName(agent.name, taken = others.map { it.name }), model = model)
         saveAgents(agents().map { if (it.id == agent.id) clean else it })
@@ -136,7 +169,7 @@ internal class NetworkServers(
 
     private fun saveAgents(agents: List<NetworkAgent>) {
         val array = JSONArray(agents.map {
-            JSONObject().put("id", it.id).put("name", it.name).put("server", it.serverId.orEmpty()).put("model", it.model)
+            JSONObject().put("id", it.id).put("name", it.name).put("server", it.serverId.orEmpty()).put("model", it.model).put("engine", it.engine?.id.orEmpty()).put("enabled", it.enabled)
         })
         check(index.edit().putString(KEY_AGENTS, array.toString()).commit()) { "Agents could not be saved." }
     }

@@ -40,21 +40,10 @@ internal fun AppScreen(
     fun tr(de: String, en: String): String = if (isGerman) de else en
 
     var showHelp by rememberSaveable { mutableStateOf(false) }
-    var networkGranted by remember { mutableStateOf(networkGrant.isGranted()) }
-    var grantError by remember { mutableStateOf(false) }
     var selectedTabId by rememberSaveable { mutableStateOf(SettingsTab.ON_DEVICE.id) }
     val selectedTab = SettingsTabs.byId(selectedTabId)
     val network = remember(servers) { NetworkSettingsState(servers) }
     BackHandler(enabled = showHelp) { showHelp = false }
-
-    fun setNetworkGrant(granted: Boolean) {
-        if (granted) grantError = !networkGrant.grant()
-        else {
-            networkGrant.revoke()
-            grantError = false
-        }
-        networkGranted = networkGrant.isGranted()
-    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -91,7 +80,7 @@ internal fun AppScreen(
                     showHelp -> GuideScreen(::tr)
                     selectedTab == SettingsTab.ON_DEVICE -> OnDeviceTab(onDevice, ::tr)
                     else -> {
-                        NetworkAccessCard(networkGranted, grantError, ::setNetworkGrant, ::tr)
+                        NetworkAccessCard(networkGrant, ::tr)
                         if (selectedTab == SettingsTab.REMOTE) ServersCard(network, ::tr) else AgentsCard(network, ::tr)
                     }
                 }
@@ -101,8 +90,30 @@ internal fun AppScreen(
 }
 
 @Composable
-private fun NetworkAccessCard(granted: Boolean, failed: Boolean, onChange: (Boolean) -> Unit, tr: Tr) = TabCard {
-    SwitchRow(tr("Netzwerkzugriff für LocalChat", "Network access for LocalChat"), granted,
-        tr("Erlaubt das Senden an deine Server.", "Allows sending to your servers."), onChange)
-    if (failed) Hint(tr("LocalChat ist nicht installiert.", "LocalChat is not installed."), error = true)
+internal fun NetworkAccessCard(grants: NetworkClientGrant, tr: Tr) = TabCard(tr("App-Zugriff", "App access")) {
+    var revision by remember { mutableStateOf(0) }
+    var packageName by remember { mutableStateOf("") }
+    var failed by remember { mutableStateOf(false) }
+    revision
+    Hint(tr("Jede App wird mit ihrer aktuellen Signatur freigegeben. Ein Signaturwechsel braucht eine neue Freigabe.",
+        "Approve each app with its current signing identity. A changed signer requires a new approval."))
+    grants.clients().forEach { client ->
+        Column {
+            SwitchRow(if (client == NetworkClientGrant.CLIENT) tr("Netzwerkzugriff für LocalChat", "Network access for LocalChat") else client,
+                grants.isGranted(client)) {
+                if (it) failed = !grants.grant(client) else grants.revoke(client)
+                revision++
+            }
+            Hint(grants.identity(client) ?: tr("Nicht installiert", "Not installed"))
+        }
+    }
+    androidx.compose.material3.OutlinedTextField(packageName, { packageName = it }, Modifier.fillMaxWidth(),
+        label = { Text(tr("Client-Paketname", "Client package name")) }, singleLine = true)
+    grants.identity(packageName.trim())?.let { Hint(it) }
+    SecondaryButton(tr("Diese App freigeben", "Approve this app"), Modifier.fillMaxWidth()) {
+        failed = !grants.grant(packageName.trim())
+        revision++
+    }
+    if (failed) Hint(tr("App fehlt, ist nicht sichtbar oder fordert die Binder-Berechtigung nicht an.",
+        "App is missing, not visible, or does not request the Binder permission."), error = true)
 }

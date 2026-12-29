@@ -109,12 +109,12 @@ class Issue50SettingsTabsTest(unittest.TestCase):
 
     def test_network_access_control_is_preserved_for_both_network_tabs(self):
         source = read("AppScreen.kt")
-        # One switch, in the branch that both network tabs share.
+        # Per-app signer controls stay in the branch that both network tabs share.
         shared = source[source.index("else -> {"):]
-        self.assertLess(shared.index("NetworkAccessCard(networkGranted"), shared.index("ServersCard(network"))
-        self.assertLess(shared.index("NetworkAccessCard(networkGranted"), shared.index("AgentsCard(network"))
-        self.assertIn("networkGrant.revoke()", source)
-        self.assertIn("networkGrant.grant()", source)
+        self.assertLess(shared.index("NetworkAccessCard(networkGrant,"), shared.index("ServersCard(network"))
+        self.assertLess(shared.index("NetworkAccessCard(networkGrant,"), shared.index("AgentsCard(network"))
+        self.assertIn("grants.revoke(client)", source)
+        self.assertIn("grants.grant(client)", source)
 
     def test_on_device_tab_keeps_model_and_runtime_management(self):
         self.assertIn("SettingsTab.ON_DEVICE -> OnDeviceTab(onDevice, ::tr)", read("AppScreen.kt"))

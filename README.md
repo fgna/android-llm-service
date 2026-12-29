@@ -20,7 +20,7 @@ The baseline is intentionally focused: imported `.litertlm` models, local infere
 - Exposes image-assisted generation over Binder/AIDL using a `ParcelFileDescriptor`, on the phone and with servers whose model understands pictures.
 - Lets multiple independently signed client apps share the same service-owned runtime and model registration.
 - Uses an explicit Android permission as the client opt-in and access boundary.
-- Provides a tabbed management UI: Phone (models, a question to try them and the local HTTP API), Servers (several named servers, each with its own address, token, TLS fingerprint, optional temperature, switches for thinking and pictures, and connection test) and Agents (several named Pydantic AI agents, each with the server it runs on). Endpoint capabilities are discovered by the connection test and shown with explicit undiscovered and failure states; unsaved endpoint drafts are kept while switching tabs. Capability activation per conversation stays in the client app (LocalChat).
+- Provides a tabbed management UI: Phone (models, a question to try them and the local HTTP API), Servers (several named servers, each with its own address, token, TLS fingerprint, optional temperature, switches for thinking and pictures, and connection test) and Agents (named manual, Codex, Claude Code and OpenCode profiles, each with its independently selected server, engine and model, enablement, and guided setup). Endpoint capabilities are discovered by the connection test and shown with explicit undiscovered and failure states; unsaved endpoint drafts are kept while switching tabs. Capability activation per conversation stays in the client app. CLI profiles default to bounded synthetic-only prompt/response operation; see the [host setup and verification status](tools/agent_bridge/README.md).
 
 ## Architecture
 
@@ -113,7 +113,7 @@ See [`docs/CLIENT_INTEGRATION.md`](docs/CLIENT_INTEGRATION.md) for the binding c
 
 Client apps declare `de.fgna.androidllmservice.permission.BIND_LLM_SERVICE` in their manifest. The permission uses Android's `normal` protection level so independently signed apps can request it. The exported Binder service itself requires that permission, so apps that do not declare it cannot bind.
 
-The normal Binder permission allows on-device inference. Network inference requires an explicit owner grant to the installed LocalChat signing identity. Network configuration belongs to Android LLM Service, not client apps.
+The normal Binder permission allows on-device inference. Network inference requires an explicit owner grant to each installed client package and its current signing identity. Network configuration belongs to Android LLM Service, not client apps.
 
 ## API compatibility
 
