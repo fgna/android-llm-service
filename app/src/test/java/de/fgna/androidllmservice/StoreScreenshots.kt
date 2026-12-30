@@ -36,11 +36,11 @@ class StoreScreenshots {
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h860dp-xxhdpi")
-    fun english() = capture("en-US", "Servers")
+    fun english() = capture("en-US", "Servers & agents")
 
     @Test
     @Config(qualifiers = "de-rDE-w400dp-h860dp-xxhdpi")
-    fun german() = capture("de-DE", "Server")
+    fun german() = capture("de-DE", "Server & Agenten")
 
     private fun capture(locale: String, remoteTab: String) {
         Locale.setDefault(Locale.forLanguageTag(locale))

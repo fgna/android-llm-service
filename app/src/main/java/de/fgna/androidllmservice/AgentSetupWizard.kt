@@ -3,11 +3,9 @@ package de.fgna.androidllmservice
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -21,14 +19,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun AgentSetupWizard(state: NetworkSettingsState, grants: NetworkClientGrant, tr: Tr, close: () -> Unit) {
+internal fun AgentSetupWizard(state: NetworkSettingsState, tr: Tr, close: () -> Unit) {
     val context = LocalContext.current
     val checkpoints = remember { context.getSharedPreferences("agent-setup-checkpoint", Context.MODE_PRIVATE) }
     val draft = remember { AgentSetup(checkpoints.getString("draft", null)) }
@@ -94,30 +90,18 @@ internal fun AgentSetupWizard(state: NetworkSettingsState, grants: NetworkClient
             3 -> {
                 OutlinedTextField(draft.name, { draft.name = it }, Modifier.fillMaxWidth(), label = { Text(tr("Profilname", "Profile name")) })
                 Hint("${draft.engine.title} · ${draft.model} · ${server?.name.orEmpty()}")
-                Hint("Selected apps receive access to all owner-configured network profiles. Each signing identity is checked again when saving. Existing grants are retained. Local inference needs no network grant.")
-                grants.clients().forEach { client ->
-                    val signer = grants.identity(client)
-                    Row {
-                        Checkbox(draft.selectedClients.containsKey(client), modifier = Modifier.semantics { contentDescription = "Approve $client" }, enabled = signer != null, onCheckedChange = {
-                            draft.selectedClients = if (it && signer != null) draft.selectedClients + (client to signer) else draft.selectedClients - client
-                        })
-                        Column { Text(client); Hint(signer ?: "Not installed") }
-                    }
-                }
-                Hint("If a compatible app is missing, install it with the Binder permission and the optional CLIENT discovery activity. Manual package approval is also available on the Agents screen.")
+                Hint(tr("App-Zugriff verwaltet die Freigabe für alle angebotenen Servermodelle und Agenten. Lokale Modelle brauchen keine Netzwerkfreigabe. Speichere zuerst das Profil und öffne dann App-Zugriff.",
+                    "App access manages approval for all offered server models and agents. Local models need no network approval. Save the profile first, then open App access."))
                 Button({
                     if (server != null && preview != null && draft.validated(preview)) {
                         var pending: NetworkAgent? = null
                         runCatching {
-                            check(draft.selectedClients.isNotEmpty())
-                            check(grants.identitiesMatch(draft.selectedClients))
                             val agent = state.setupAgent(draft.name, server, draft.model, draft.engine).also { pending = it }
-                            check(grants.grantAll(draft.selectedClients))
                             state.updateAgent(agent.copy(enabled = true))
                         }.onSuccess { checkpoints.edit().clear().commit(); close() }
-                            .onFailure { pending?.let { state.removeAgent(it) }; draft.status = "Could not save. Check the unique profile name and current client signers, then retry." }
+                            .onFailure { pending?.let { state.removeAgent(it) }; draft.status = tr("Speichern fehlgeschlagen. Prüfe den eindeutigen Profilnamen und versuche es erneut.", "Could not save. Check the unique profile name, then retry.") }
                     }
-                }, enabled = server != null && preview != null && draft.validated(preview) && draft.name.isNotBlank() && draft.selectedClients.isNotEmpty(),
+                }, enabled = server != null && preview != null && draft.validated(preview) && draft.name.isNotBlank(),
                     modifier = Modifier.fillMaxWidth()) { Text(tr("Prüfen und Profil speichern", "Review and save profile")) }
             }
         }

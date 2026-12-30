@@ -79,41 +79,15 @@ internal fun AppScreen(
                 when {
                     showHelp -> GuideScreen(::tr)
                     selectedTab == SettingsTab.ON_DEVICE -> OnDeviceTab(onDevice, ::tr)
+                    selectedTab == SettingsTab.APP_ACCESS -> NetworkAccessCard(networkGrant, ::tr)
                     else -> {
-                        NetworkAccessCard(networkGrant, ::tr)
-                        if (selectedTab == SettingsTab.REMOTE) ServersCard(network, ::tr) else AgentsCard(network, ::tr)
+                        Hint(tr("Verbindungen speichern Adresse und Zugangsdaten. Darunter siehst du die angebotenen Modelle und die Agenten auf diesem Server.",
+                            "Connections store the address and credentials. Each connection shows its model offering and the agents hosted on that server."))
+                        ServersCard(network, ::tr)
+                        AgentsCard(network, onAppAccess = { selectedTabId = SettingsTab.APP_ACCESS.id }, tr = ::tr)
                     }
                 }
             }
         }
     }
-}
-
-@Composable
-internal fun NetworkAccessCard(grants: NetworkClientGrant, tr: Tr) = TabCard(tr("App-Zugriff", "App access")) {
-    var revision by remember { mutableStateOf(0) }
-    var packageName by remember { mutableStateOf("") }
-    var failed by remember { mutableStateOf(false) }
-    revision
-    Hint(tr("Jede App wird mit ihrer aktuellen Signatur freigegeben. Ein Signaturwechsel braucht eine neue Freigabe.",
-        "Approve each app with its current signing identity. A changed signer requires a new approval."))
-    grants.clients().forEach { client ->
-        Column {
-            SwitchRow(if (client == NetworkClientGrant.CLIENT) tr("Netzwerkzugriff für LocalChat", "Network access for LocalChat") else client,
-                grants.isGranted(client)) {
-                if (it) failed = !grants.grant(client) else grants.revoke(client)
-                revision++
-            }
-            Hint(grants.identity(client) ?: tr("Nicht installiert", "Not installed"))
-        }
-    }
-    androidx.compose.material3.OutlinedTextField(packageName, { packageName = it }, Modifier.fillMaxWidth(),
-        label = { Text(tr("Client-Paketname", "Client package name")) }, singleLine = true)
-    grants.identity(packageName.trim())?.let { Hint(it) }
-    SecondaryButton(tr("Diese App freigeben", "Approve this app"), Modifier.fillMaxWidth()) {
-        failed = !grants.grant(packageName.trim())
-        revision++
-    }
-    if (failed) Hint(tr("App fehlt, ist nicht sichtbar oder fordert die Binder-Berechtigung nicht an.",
-        "App is missing, not visible, or does not request the Binder permission."), error = true)
 }

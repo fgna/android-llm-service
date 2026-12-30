@@ -18,7 +18,6 @@ internal class AgentSetup(checkpoint: String? = null) {
     var busy by mutableStateOf(false)
     var inspected by mutableStateOf<JSONObject?>(null)
     var result by mutableStateOf<GenerationResult?>(null)
-    var selectedClients by mutableStateOf<Map<String, String>>(emptyMap())
     private var validatedKey: List<String>? = null
 
     fun key(provider: LanEndpointProvider) = listOf(engine.id, serverId, model.trim(), provider.savedBaseUrl(), provider.savedFingerprint())

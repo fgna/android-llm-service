@@ -2,6 +2,7 @@ package de.fgna.androidllmservice
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -13,6 +14,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 
 /** Servers, agents and unsaved form drafts; drafts survive switching tabs but are never stored. */
 internal class NetworkSettingsState(private val catalog: ServerCatalog) {
@@ -98,7 +101,7 @@ internal class NetworkSettingsState(private val catalog: ServerCatalog) {
 }
 
 @Composable
-internal fun ServersCard(state: NetworkSettingsState, tr: Tr) = TabCard(tr("Deine Server", "Your servers")) {
+internal fun ServersCard(state: NetworkSettingsState, tr: Tr) = TabCard(tr("Serververbindungen", "Server connections")) {
     var adding by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<NetworkServer?>(null) }
     var removing by remember { mutableStateOf<NetworkServer?>(null) }
@@ -115,8 +118,17 @@ internal fun ServersCard(state: NetworkSettingsState, tr: Tr) = TabCard(tr("Dein
                         enabled = agents.isEmpty()) { removing = server },
                 ))
             }) { ServerSummary(state, server, tr) }
-            if (open) LanSettings(state.endpoint(server), state.draft(server), tr, onSaved = state::saved) {
-                SwitchRow(tr("In Apps anzeigen", "Show in apps"), server.offered) { state.setOffered(server, it) }
+            if (open) {
+                Text(tr("Verbindungseinstellungen", "Connection settings"), style = MaterialTheme.typography.titleSmall)
+                LanSettings(state.endpoint(server), state.draft(server), tr, onSaved = state::saved)
+                SwitchRow(tr("Modell in Apps anbieten", "Offer model to apps"), server.offered,
+                    tr("Die Agenten werden unabhängig davon angeboten.", "Agents are offered independently.")) { state.setOffered(server, it) }
+            }
+            Column(Modifier.padding(start = 16.dp).testTag("agents-on-${server.id}")) {
+                val hosted = state.agents.filter { it.serverId == server.id }
+                Text(if (hosted.isEmpty()) tr("Keine gehosteten Agenten", "No hosted agents") else tr("Gehostete Agenten", "Hosted agents"),
+                    style = MaterialTheme.typography.titleSmall)
+                AgentEntries(state, hosted, tr)
             }
         }
     }
@@ -151,7 +163,10 @@ internal fun ServerSummary(state: NetworkSettingsState, server: NetworkServer, t
     val endpoint = state.endpoint(server)
     Column {
         Text(server.name, style = MaterialTheme.typography.titleMedium)
-        Hint((if (endpoint.profile().ready) endpoint.savedBaseUrl().removePrefix("https://") else tr("Nicht eingerichtet", "Not set up")) +
-            if (server.offered) "" else tr(" · nicht in Apps", " · not in apps"))
+        Hint(tr("Verbindung: ", "Connection: ") +
+            if (endpoint.profile().ready) endpoint.savedBaseUrl().removePrefix("https://") else tr("Nicht eingerichtet", "Not set up"))
+        val model = endpoint.profile().modelName.ifBlank { tr("nicht eingerichtet", "not set up") }
+        Hint(if (server.offered) tr("Modell in Apps: $model", "Model in apps: $model")
+            else tr("Modell nicht in Apps angeboten", "Model not offered to apps"))
     }
 }

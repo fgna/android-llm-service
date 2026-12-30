@@ -1,4 +1,4 @@
-"""Issue #50: settings are organized into On-device, Remote and Agents tabs.
+"""Settings navigation regressions, updated for issue #75.
 
 This repository is a Kotlin/Android project, so the behavioural unit tests
 live under app/src/test and run via ./gradlew test. The checks below are
@@ -22,7 +22,7 @@ class Issue50SettingsTabsTest(unittest.TestCase):
     def test_settings_tabs_define_the_three_required_tabs_in_order(self):
         source = read("SettingsTabs.kt")
         constants = re.findall(r'^\s+[A-Z][A-Z_]*\("([a-z-]+)"\),$', source, flags=re.MULTILINE)
-        self.assertEqual(["on-device", "remote", "agents"], constants)
+        self.assertEqual(["on-device", "remote", "app-access"], constants)
 
     def test_app_screen_renders_three_top_level_tabs(self):
         source = read("AppScreen.kt")
@@ -41,7 +41,7 @@ class Issue50SettingsTabsTest(unittest.TestCase):
 
     def test_agents_tab_uses_agent_provider_settings_and_capabilities(self):
         source = read("AppScreen.kt")
-        self.assertIn("AgentsCard(network, ::tr)", source)
+        self.assertIn("AgentsCard(network,", source)
         self.assertIn("capabilityText(agentState.discovery.value, tr)", read("AgentsCard.kt"))
 
     def test_network_form_drafts_are_retained_across_tab_navigation(self):
@@ -107,14 +107,15 @@ class Issue50SettingsTabsTest(unittest.TestCase):
         ):
             self.assertIn(fragment, tests)
 
-    def test_network_access_control_is_preserved_for_both_network_tabs(self):
+    def test_network_access_control_is_centralized_for_all_network_offerings(self):
         source = read("AppScreen.kt")
-        # Per-app signer controls stay in the branch that both network tabs share.
-        shared = source[source.index("else -> {"):]
-        self.assertLess(shared.index("NetworkAccessCard(networkGrant,"), shared.index("ServersCard(network"))
-        self.assertLess(shared.index("NetworkAccessCard(networkGrant,"), shared.index("AgentsCard(network"))
-        self.assertIn("grants.revoke(client)", source)
-        self.assertIn("grants.grant(client)", source)
+        # One authorization destination covers every network offering.
+        self.assertIn("SettingsTab.APP_ACCESS -> NetworkAccessCard(networkGrant, ::tr)", source)
+        self.assertEqual(1, source.count("NetworkAccessCard(networkGrant,"))
+        access = read("AppAccess.kt")
+        self.assertIn("grants.revoke(client)", access)
+        self.assertIn("grants.grant(client)", access)
+        self.assertNotIn("grants.grantAll", read("AgentSetupWizard.kt"))
 
     def test_on_device_tab_keeps_model_and_runtime_management(self):
         self.assertIn("SettingsTab.ON_DEVICE -> OnDeviceTab(onDevice, ::tr)", read("AppScreen.kt"))
@@ -154,8 +155,8 @@ class Issue50SettingsTabsTest(unittest.TestCase):
             "Network access requires explicit approval for each installed client app and its current signing identity.",
             "Andere kompatible Apps können lokale Modelle unabhängig davon nutzen.",
             "Other compatible apps can use local models independently.",
-            "zum Beispiel LocalChat",
-            "such as LocalChat",
+            "Personal Library oder LocalChat",
+            "Personal Library or LocalChat",
             "App-Zugriff",
             "App access",
             "Client-Paketname",
