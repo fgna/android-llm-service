@@ -132,16 +132,55 @@ class Issue50SettingsTabsTest(unittest.TestCase):
         ):
             self.assertIn(fragment, source)
 
-    def test_capability_activation_stays_in_localchat(self):
+    def test_capability_activation_stays_in_client_app(self):
         source = read("GuideScreen.kt")
         self.assertIn(
-            "Schalte die Fähigkeiten in LocalChat pro Chat ein.",
+            "Aktiviere die Fähigkeiten pro Unterhaltung in der Client-App.",
             source,
         )
         self.assertIn(
-            "Turn on the capabilities in LocalChat for each chat.",
+            "Enable capabilities per conversation in the client app.",
             source,
         )
+
+    def test_help_describes_standalone_local_inference_and_current_remote_limit(self):
+        source = read("GuideScreen.kt")
+        for text in (
+            "Teste das Modell direkt hier",
+            "Test the model here under Try it",
+            "LocalChat ist optional",
+            "LocalChat is optional",
+            "Netzwerkzugriff braucht eine ausdrückliche Freigabe für jede installierte Client-App und ihre aktuelle Signatur.",
+            "Network access requires explicit approval for each installed client app and its current signing identity.",
+            "Andere kompatible Apps können lokale Modelle unabhängig davon nutzen.",
+            "Other compatible apps can use local models independently.",
+            "zum Beispiel LocalChat",
+            "such as LocalChat",
+            "App-Zugriff",
+            "App access",
+            "Client-Paketname",
+            "Client package name",
+            "Servers and agents receive messages only for explicitly selected, authorized network requests.",
+        ):
+            self.assertIn(text, source)
+        self.assertNotIn("Öffne LocalChat und schreibe los.", source)
+        self.assertNotIn("Open LocalChat and start writing.", source)
+        self.assertNotIn("auf explizit freigegebenes LocalChat beschränkt", source)
+        self.assertNotIn("restricted to authorized LocalChat", source)
+        self.assertNotIn("restricted to explicitly authorized LocalChat", source)
+        self.assertNotIn("Derzeit kann nur LocalChat diese Freigabe erhalten.", source)
+        self.assertNotIn("Currently only LocalChat can receive this grant.", source)
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        for text in (
+            "no chat app is required",
+            "TaskOS     Personal Library     LocalChat     Other compatible apps",
+            "another model copy",
+            "on-device inference for compatible clients independently of LocalChat",
+            "The optional local HTTP API has its own token.",
+            "Network inference requires an explicit owner grant to each installed client package and its current signing identity.",
+        ):
+            self.assertIn(text, readme)
+        self.assertNotIn("other clients cannot use these network profiles yet", readme)
 
     def test_saved_settings_and_credentials_are_not_migrated(self):
         source = read("LanInferenceProvider.kt") + read("NetworkServers.kt")
