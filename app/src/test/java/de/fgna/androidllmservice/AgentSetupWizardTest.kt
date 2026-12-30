@@ -63,12 +63,13 @@ class AgentSetupWizardTest {
             click("Authorize and run synthetic prompt")
             click("Next")
             field("Profile name", "Profile ${engine.id}")
-            compose.onNodeWithContentDescription("Approve example.agentclient").performScrollTo().performClick()
+            compose.onNodeWithContentDescription("Approve example.agentclient").assertDoesNotExist()
+            compose.onNodeWithText("App access", substring = true).assertExists()
             click("Review and save profile")
             compose.runOnIdle {
                 assertEquals(engine, catalog.agents().last().engine)
                 assertTrue(catalog.agents().last().enabled)
-                assertTrue(NetworkClientGrant(context).isGranted("example.agentclient"))
+                assertFalse(NetworkClientGrant(context).isGranted("example.agentclient"))
                 assertEquals(1, catalog.servers().size)
             }
         }

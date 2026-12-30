@@ -47,18 +47,20 @@ class GuideScreenTest {
     fun guideOpensTopicsAndNamesRealButtons() {
         render(ApplicationProvider.getApplicationContext())
         fun exist(vararg labels: String) = labels.forEach { compose.onNodeWithText(it).assertExists() }
-        exist("Empfohlene Modelle", "Modell hinzufügen", "Für andere Programme öffnen", "Agenten")
-        compose.onNodeWithText("Server").performClick()
+        exist("Empfohlene Modelle", "Modell hinzufügen", "Für andere Programme öffnen", "Server & Agenten", "App-Zugriff")
+        compose.onNodeWithText("Server & Agenten").performClick()
         compose.onNodeWithText("Erweitert").performScrollTo().performClick()
-        exist("Speichern und testen", "Bilder", "Nachdenken", "Modell", "In Apps anzeigen",
-            "App-Zugriff", "Client-Paketname", "Diese App freigeben")
+        exist("Speichern und testen", "Bilder", "Nachdenken", "Modell", "Modell in Apps anbieten")
+        compose.onNodeWithText("App-Zugriff").performClick()
+        compose.onNodeWithText("Paketname manuell eingeben").performScrollTo().performClick()
+        exist("Client-Paketname", "Diese App freigeben")
         compose.onNodeWithText("Netzwerkzugriff für LocalChat").assertDoesNotExist()
 
         compose.onNodeWithText("Hilfe").performClick()
         compose.onNodeWithText("Tippe auf „Modell hinzufügen“", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Eigener Server").performScrollTo().performClick()
         compose.onNodeWithText("Tippe auf „Speichern und testen“.", substring = true).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Prüfe unter „App-Zugriff“", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Personal Library", substring = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("trage bei „Client-Paketname“", substring = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Tippe auf „Modell hinzufügen“", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Eigener Server").performScrollTo().performClick()
@@ -71,17 +73,17 @@ class GuideScreenTest {
         val context = ApplicationProvider.getApplicationContext<Application>()
         shadowOf(context.packageManager).installPackage(PackageInfo().apply {
             packageName = NetworkClientGrant.CLIENT
-            applicationInfo = ApplicationInfo().apply { packageName = NetworkClientGrant.CLIENT; uid = 13000 }
+            applicationInfo = ApplicationInfo().apply { packageName = NetworkClientGrant.CLIENT; uid = 13000; nonLocalizedLabel = "LocalChat" }
             requestedPermissions = arrayOf(NetworkClientGrant.PERMISSION)
             signingInfo = SigningInfo().also { shadowOf(it).setSignatures(arrayOf(Signature("1234"))) }
         })
         val grants = NetworkClientGrant(context)
         assertFalse(grants.isGranted())
         render(context)
-        compose.onNodeWithText("Server").performClick()
-        compose.onNodeWithText("Netzwerkzugriff für LocalChat").performScrollTo().performClick()
+        compose.onNodeWithText("App-Zugriff").performClick()
+        compose.onNodeWithText("LocalChat").performScrollTo().performClick()
         assertTrue(grants.isGranted())
-        compose.onNodeWithText("Netzwerkzugriff für LocalChat").performClick()
+        compose.onNodeWithText("LocalChat").performClick()
         assertFalse(grants.isGranted())
     }
 }

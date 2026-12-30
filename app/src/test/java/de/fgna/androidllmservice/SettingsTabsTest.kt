@@ -14,11 +14,11 @@ class SettingsTabsTest {
     @Test
     fun exposesExactlyTheThreeRequiredTabsInOrder() {
         assertEquals(
-            listOf(SettingsTab.ON_DEVICE, SettingsTab.REMOTE, SettingsTab.AGENTS),
+            listOf(SettingsTab.ON_DEVICE, SettingsTab.REMOTE, SettingsTab.APP_ACCESS),
             SettingsTabs.all,
         )
         assertEquals(
-            listOf("on-device", "remote", "agents"),
+            listOf("on-device", "remote", "app-access"),
             SettingsTabs.all.map { it.id },
         )
     }
@@ -31,6 +31,11 @@ class SettingsTabsTest {
     }
 
     @Test
+    fun oldAgentsSelectionOpensTheCombinedNetworkSection() {
+        assertEquals(SettingsTab.REMOTE, SettingsTabs.byId("agents"))
+    }
+
+    @Test
     fun unknownOrMissingTabSelectionFallsBackToOnDevice() {
         assertEquals(SettingsTab.ON_DEVICE, SettingsTabs.byId(null))
         assertEquals(SettingsTab.ON_DEVICE, SettingsTabs.byId(""))
@@ -39,12 +44,12 @@ class SettingsTabsTest {
 
     @Test
     fun tabTitlesAreAvailableInGermanAndEnglish() {
-        assertEquals("Phone", SettingsTab.ON_DEVICE.title(isGerman = false))
-        assertEquals("Handy", SettingsTab.ON_DEVICE.title(isGerman = true))
-        assertEquals("Servers", SettingsTab.REMOTE.title(isGerman = false))
-        assertEquals("Server", SettingsTab.REMOTE.title(isGerman = true))
-        assertEquals("Agents", SettingsTab.AGENTS.title(isGerman = false))
-        assertEquals("Agenten", SettingsTab.AGENTS.title(isGerman = true))
+        assertEquals("Local models", SettingsTab.ON_DEVICE.title(isGerman = false))
+        assertEquals("Lokale Modelle", SettingsTab.ON_DEVICE.title(isGerman = true))
+        assertEquals("Servers & agents", SettingsTab.REMOTE.title(isGerman = false))
+        assertEquals("Server & Agenten", SettingsTab.REMOTE.title(isGerman = true))
+        assertEquals("App access", SettingsTab.APP_ACCESS.title(isGerman = false))
+        assertEquals("App-Zugriff", SettingsTab.APP_ACCESS.title(isGerman = true))
     }
 
     @Test
