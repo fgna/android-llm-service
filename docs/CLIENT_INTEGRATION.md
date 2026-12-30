@@ -117,7 +117,7 @@ val bound = context.bindService(
 )
 ```
 
-If the client does not declare `de.fgna.androidllmservice.permission.BIND_LLM_SERVICE`, Android rejects access to the exported service. A client that declares the permission can bind without any package-specific or certificate-specific approval step.
+If the client does not declare `de.fgna.androidllmservice.permission.BIND_LLM_SERVICE`, Android rejects access to the exported service. A client that declares the permission can bind and use local inference. Network profiles additionally require owner approval of that package and its current signing identity.
 
 ## Runtime behavior
 
@@ -154,3 +154,55 @@ When local inference is required, show actionable states rather than generic err
 - Local inference failed; open the service diagnostics for details.
 
 This keeps the dependency understandable without coupling the client UI to service internals.
+
+## Reusable CLI agent profiles
+
+No AIDL methods were added or reordered for Codex, Claude Code or OpenCode. API version
+6 remains valid. Discover profiles, select one with `type: "agent"`, and keep its stable
+`id`. The optional `engine` field identifies `codex`, `claude` or `opencode`; old/manual
+profiles omit it. `modelName` is the configured exact host model/agent ID. Disabled
+agents are not listed and direct calls cannot invoke them. Never substitute a different
+engine, model or server if a saved selection is missing or fails.
+
+Any independently signed app can request the normal Binder permission. The owner must
+also approve its package and complete current signer set in Android LLM Service. Grants
+cover all configured network profiles, not local inference or automatic fallback.
+Revoked grants and changed signers are denied on subsequent discovery, capability and
+generation calls. Shared UIDs are denied. A legacy LocalChat approval migrates only to
+its original package/fingerprint, without approving other clients. Existing local
+inference and LocalChat's public Binder usage remain compatible.
+
+For owner-visible discovery on Android 11+, a compatible client can advertise an
+exported activity with this additional intent filter (it should open its ordinary UI,
+never run a prompt automatically):
+
+```xml
+<intent-filter>
+    <action android:name="de.fgna.androidllmservice.CLIENT" />
+    <category android:name="android.intent.category.DEFAULT" />
+</intent-filter>
+```
+
+This marker provides package visibility only; it confers no permission or approval.
+Manual package approval is also available for clients visible to the service. Missing
+or incompatible apps are not granted access. The owner sees signer fingerprints and
+can revoke each entry, including an uninstalled or changed-signer app.
+
+For these bounded CLI profiles use `getAgentCapabilitiesForProfile(id)` (API >= 4)
+then `generateAgentStreaming(requestId, id, assembledPrompt, "[]", null, callback)`
+(API >= 3). The capability response optionally includes an `adapter` object with
+version, engine, exact model, status, configured authentication and synthetic-only
+state. Clients must treat these additions as optional. Keep the synthetic prompt
+exactly `Reply with OK.` while the host is synthetic-only. Maximum prompt size is
+32 KiB UTF-8. Do not send tool/capability selections, file paths, workspace/repository
+paths or sessions; these profiles expose prompt/response only. No provider credentials,
+endpoint URL or bearer token belong in a client app.
+
+Adapter v1 refuses live streaming before invocation; the existing transport retries
+buffered mode and emits the complete text as one delta. `onSuccess` supplies the exact
+selected model and profile ID. Use `cancelRequest(requestId)` for timeout/cancellation;
+requests and cancellation remain scoped to the calling UID. A client death also cancels.
+Transport authentication, provider login, entitlement, quota, version/isolation and
+runtime failures have distinct safe codes; handle unknown codes as failures. No raw
+provider diagnostics are returned. The [independent test client](../tools/agent_test_client/README.md)
+provides a runnable integration example with a separate signing identity.

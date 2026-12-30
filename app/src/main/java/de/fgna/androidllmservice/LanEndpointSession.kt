@@ -105,7 +105,10 @@ internal fun capabilityText(discovery: CapabilityDiscovery, tr: Tr): String? = w
 }
 
 /** Diagnostics are English and safe to show; the common ones have a German text. */
-internal fun diagnosticText(diagnostic: String, tr: Tr): String = tr(GERMAN[diagnostic] ?: diagnostic, diagnostic)
+internal fun diagnosticText(diagnostic: String, tr: Tr): String {
+    val text = agentDiagnosticText(diagnostic)
+    return tr(GERMAN[text] ?: text, text)
+}
 
 private val GERMAN = mapOf(
     "TLS peer identity verification failed" to "Zertifikat passt nicht zur Adresse",
@@ -141,6 +144,7 @@ internal fun lanDiagnostic(failure: Throwable): String {
         causes.any { it is java.net.ConnectException } -> "Connection refused or unreachable"
         causes.any { it is java.net.UnknownHostException } -> "Host lookup failed"
         causes.any { it is java.security.GeneralSecurityException } -> "Stored credential could not be decrypted"
+        failure is ProviderException && failure.errorCode in AGENT_DIAGNOSTICS -> failure.errorCode
         failure is ProviderException -> {
             val httpStatus = Regex("HTTP ([0-9]{3})\\b").find(failure.message.orEmpty())?.groupValues?.get(1)
             if (httpStatus != null) "HTTP $httpStatus" else failure.errorCode
@@ -164,4 +168,22 @@ internal fun configurationDiagnostic(failure: Throwable): String {
         failure is java.security.GeneralSecurityException -> "Android Keystore encryption failed"
         else -> failure.javaClass.simpleName
     }
+}
+
+internal val AGENT_DIAGNOSTICS = setOf("ENGINE_UNAVAILABLE", "VERSION_UNSUPPORTED", "AUTH_REQUIRED", "ENTITLEMENT_REQUIRED", "QUOTA_EXCEEDED", "RUNTIME_FAILURE", "ISOLATION_REQUIRED", "OUTPUT_LIMIT", "TIMEOUT", "BUSY", "SYNTHETIC_ONLY", "TRANSPORT_AUTH_REQUIRED", "ENGINE_MISMATCH")
+
+internal fun agentDiagnostic(failure: Throwable): String = agentDiagnosticText(lanDiagnostic(failure))
+
+private fun agentDiagnosticText(code: String): String = when (code) {
+    "ENGINE_UNAVAILABLE" -> "Selected engine or model is unavailable. Install the CLI and adapter, or check the exact model ID."
+    "VERSION_UNSUPPORTED" -> "CLI or adapter version is unsupported. Use the version in the setup script."
+    "AUTH_REQUIRED" -> "Provider login is required on the host. Credentials must stay on the host."
+    "ENTITLEMENT_REQUIRED" -> "Provider entitlement or billing is required. A subscription may not include API access."
+    "QUOTA_EXCEEDED" -> "Provider quota or rate limit exceeded. Check the provider account and retry."
+    "ISOLATION_REQUIRED" -> "Host isolation is not verified. Complete the host setup checkpoint before running a prompt."
+    "TRANSPORT_AUTH_REQUIRED" -> "HTTPS token was rejected. Check the service token separately from provider login."
+    "TIMEOUT" -> "Agent timed out. Retry after checking host runtime health."
+    "BUSY" -> "Host is busy. Wait and retry."
+    "RUNTIME_FAILURE", "OUTPUT_LIMIT", "ENGINE_MISMATCH" -> "Agent runtime failed or returned an invalid response. Check the selected CLI/version on the host."
+    else -> code
 }

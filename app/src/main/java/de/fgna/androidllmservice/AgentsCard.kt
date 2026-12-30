@@ -25,61 +25,75 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun AgentsCard(state: NetworkSettingsState, tr: Tr) = TabCard(tr("Deine Agenten", "Your agents")) {
-    var adding by remember { mutableStateOf(false) }
-    var renaming by remember { mutableStateOf<NetworkAgent?>(null) }
-    var changingId by remember { mutableStateOf<NetworkAgent?>(null) }
-    var removing by remember { mutableStateOf<NetworkAgent?>(null) }
+internal fun AgentsCard(state: NetworkSettingsState, tr: Tr) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val grants = remember(context) { NetworkClientGrant(context) }
+    var settingUp by remember { mutableStateOf(false) }
+    if (settingUp) {
+        AgentSetupWizard(state, grants, tr) { settingUp = false }
+        return
+    }
+    TabCard(tr("Deine Agenten", "Your agents")) {
+        SecondaryButton(tr("Agent einrichten", "Set up agent"), Modifier.fillMaxWidth()) { settingUp = true }
+        if (context.getSharedPreferences("agent-setup-checkpoint", android.content.Context.MODE_PRIVATE).contains("draft"))
+            Hint(tr("Setup-Checkpoint gespeichert. Mit „Agent einrichten“ fortsetzen.", "Setup checkpoint saved. Open Set up agent to resume."))
+        var adding by remember { mutableStateOf(false) }
+        var renaming by remember { mutableStateOf<NetworkAgent?>(null) }
+        var changingId by remember { mutableStateOf<NetworkAgent?>(null) }
+        var removing by remember { mutableStateOf<NetworkAgent?>(null) }
 
-    state.agents.forEachIndexed { index, agent ->
-        key(agent.id) {
-            val open = state.openAgentId == agent.id
-            if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            EntryHeader(open, tr, onClick = { state.openAgentId = if (open) null else agent.id }, options = {
-                OptionsMenu(agent.name, tr, options = listOf(
-                    Option(tr("Umbenennen", "Rename")) { renaming = agent },
-                    Option(tr("Agent-ID ändern", "Change agent ID")) { changingId = agent },
-                    Option(tr("Entfernen", "Remove")) { removing = agent },
-                ))
-            }) {
-                val server = state.servers.firstOrNull { it.id == agent.serverId }?.name
-                Column {
-                    Text(agent.name, style = MaterialTheme.typography.titleMedium)
-                    Hint(server?.let { tr("Auf $it", "On $it") } ?: tr("Kein Server gewählt", "No server selected"))
+        state.agents.forEachIndexed { index, agent ->
+            key(agent.id) {
+                val open = state.openAgentId == agent.id
+                if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                EntryHeader(open, tr, onClick = { state.openAgentId = if (open) null else agent.id }, options = {
+                    OptionsMenu(agent.name, tr, options = listOf(
+                        Option(tr("Umbenennen", "Rename")) { renaming = agent },
+                        Option(tr("Agent-ID ändern", "Change agent ID")) { changingId = agent },
+                        Option(tr("Entfernen", "Remove")) { removing = agent },
+                    ))
+                }) {
+                    val server = state.servers.firstOrNull { it.id == agent.serverId }?.name
+                    Column {
+                        Text(agent.name, style = MaterialTheme.typography.titleMedium)
+                        Hint(server?.let { tr("Auf $it", "On $it") } ?: tr("Kein Server gewählt", "No server selected"))
+                    }
                 }
+                if (open) AgentDetails(state, agent, tr)
             }
-            if (open) AgentDetails(state, agent, tr)
         }
-    }
-    SecondaryButton(tr("Agent hinzufügen", "Add agent"), Modifier.fillMaxWidth()) { adding = true }
+        SecondaryButton(tr("Agent hinzufügen", "Add agent"), Modifier.fillMaxWidth()) { adding = true }
 
-    fun takenText(name: String, id: String?) =
-        if (NetworkServers.isNameFree(name, state.agents.filterNot { it.id == id }.map { it.name })) null
-        else tr("Ein anderer Agent heißt schon so.", "Another agent already has this name.")
-    if (adding) {
-        NameDialog(tr("Neuer Agent", "New agent"), "", NetworkServers.MAX_NAME_LENGTH, { takenText(it, null) }, tr, { adding = false }) {
-            adding = false
-            state.addAgent(it)
+        fun takenText(name: String, id: String?) =
+            if (NetworkServers.isNameFree(name, state.agents.filterNot { it.id == id }.map { it.name })) null
+            else tr("Ein anderer Agent heißt schon so.", "Another agent already has this name.")
+        if (adding) {
+            NameDialog(tr("Neuer Agent", "New agent"), "", NetworkServers.MAX_NAME_LENGTH, { takenText(it, null) }, tr, { adding = false }) {
+                adding = false
+                state.addAgent(it)
+            }
         }
-    }
-    renaming?.let { agent ->
-        NameDialog(tr("Agent umbenennen", "Rename agent"), agent.name, NetworkServers.MAX_NAME_LENGTH, { takenText(it, agent.id) }, tr, { renaming = null }) {
-            renaming = null
-            state.updateAgent(agent.copy(name = it))
+        renaming?.let { agent ->
+            NameDialog(tr("Agent umbenennen", "Rename agent"), agent.name, NetworkServers.MAX_NAME_LENGTH, { takenText(it, agent.id) }, tr, { renaming = null }) {
+                renaming = null
+                state.updateAgent(agent.copy(name = it))
+            }
         }
-    }
-    changingId?.let { agent ->
-        NameDialog(tr("Agent-ID auf dem Server", "Agent ID on the server"), agent.model, NetworkServers.MAX_MODEL_LENGTH, { null }, tr, { changingId = null }) {
-            changingId = null
-            state.updateAgent(agent.copy(model = it))
+        changingId?.let { agent ->
+            NameDialog(tr("Agent-ID auf dem Server", "Agent ID on the server"), agent.model, NetworkServers.MAX_MODEL_LENGTH, {
+                if (agent.engine != null && it.trim().equals("auto", true)) tr("Eine exakte Modell-ID ist nötig.", "An explicit model ID is required.") else null
+            }, tr, { changingId = null }) {
+                changingId = null
+                state.updateAgent(agent.copy(model = it))
+            }
         }
-    }
-    removing?.let { agent ->
-        DeleteDialog(tr("Agent entfernen?", "Remove agent?"),
-            tr("„${agent.name}“ verschwindet auch aus LocalChat. Der Server bleibt.", "“${agent.name}” also disappears from LocalChat. The server is kept."),
-            tr, { removing = null }) {
-            removing = null
-            state.removeAgent(agent)
+        removing?.let { agent ->
+            DeleteDialog(tr("Agent entfernen?", "Remove agent?"),
+                tr("„${agent.name}“ verschwindet auch aus Client-Apps. Der Server bleibt.", "“${agent.name}” also disappears from client apps. The server is kept."),
+                tr, { removing = null }) {
+                removing = null
+                state.removeAgent(agent)
+            }
         }
     }
 }
@@ -89,7 +103,20 @@ private fun AgentDetails(state: NetworkSettingsState, agent: NetworkAgent, tr: T
     val agentState = state.agentState(agent)
     val session = remember(agentState) { LanEndpointSession(state.agentEndpoint(agent), agentState, tr) }
     val scope = rememberCoroutineScope()
+    var engineError by remember(agent.id) { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        SwitchRow(tr("Aktiviert", "Enabled"), agent.enabled) { state.updateAgent(agent.copy(enabled = it)) }
+        Text(agent.engine?.title ?: tr("Manueller Agent", "Manual agent"))
+        AgentEngine.entries.forEach { engine ->
+            SwitchRow(engine.title, agent.engine == engine) {
+                engineError = it && agent.model.equals("auto", true)
+                if (!engineError) state.updateAgent(agent.copy(engine = if (it) engine else null))
+            }
+        }
+        if (engineError) Hint(tr("Ändere zuerst die Modell-ID von auto auf eine exakte ID.", "Change the model ID from auto to an explicit ID first."), error = true)
+        Hint(agent.model)
+        if (agent.engine != null) Hint(tr("Verbindung testen sendet den synthetischen Prompt „Reply with OK.“. Provider-Kosten sind möglich.",
+            "Test connection sends the synthetic prompt “Reply with OK.” Provider charges may apply."))
         state.servers.forEach { server ->
             val selected = server.id == agent.serverId
             Row(

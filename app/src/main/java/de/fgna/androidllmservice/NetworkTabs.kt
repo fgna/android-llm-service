@@ -36,16 +36,22 @@ internal class NetworkSettingsState(private val catalog: ServerCatalog) {
         LanProviderState.forProvider(endpoint(server)).apply { if (model.value.isBlank()) model.value = "auto" }
     }
 
+    fun previewAgent(server: NetworkServer, model: String, engine: AgentEngine) = catalog.previewAgent(server.id, model, engine)
+
     fun agentEndpoint(agent: NetworkAgent) = catalog.agentEndpoint(agent.id)
 
     /** Starts over when the agent or its server is changed. */
     fun agentState(agent: NetworkAgent): LanProviderState {
         revision
         val endpoint = agentEndpoint(agent)
-        val key = listOf(agent.serverId, agent.model, endpoint.savedBaseUrl(), endpoint.savedFingerprint(), endpoint.profile().ready)
+        val key = listOf(agent.serverId, agent.model, agent.engine, agent.enabled, endpoint.savedBaseUrl(), endpoint.savedFingerprint(), endpoint.profile().ready)
         agentStates[agent.id]?.let { (known, state) -> if (known == key) return state }
         return LanProviderState.forProvider(endpoint).also { agentStates[agent.id] = key to it }
     }
+
+    fun setupServer(name: String): NetworkServer = catalog.addForSetup(name).also { refresh() }
+    fun setupAgent(name: String, server: NetworkServer, model: String, engine: AgentEngine): NetworkAgent =
+        catalog.createAgent(name, server.id, model, engine).also { refresh() }
 
     fun addAgent(name: String) {
         openAgentId = catalog.addAgent(name).id

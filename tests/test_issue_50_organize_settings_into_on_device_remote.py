@@ -109,12 +109,12 @@ class Issue50SettingsTabsTest(unittest.TestCase):
 
     def test_network_access_control_is_preserved_for_both_network_tabs(self):
         source = read("AppScreen.kt")
-        # One switch, in the branch that both network tabs share.
+        # Per-app signer controls stay in the branch that both network tabs share.
         shared = source[source.index("else -> {"):]
-        self.assertLess(shared.index("NetworkAccessCard(networkGranted"), shared.index("ServersCard(network"))
-        self.assertLess(shared.index("NetworkAccessCard(networkGranted"), shared.index("AgentsCard(network"))
-        self.assertIn("networkGrant.revoke()", source)
-        self.assertIn("networkGrant.grant()", source)
+        self.assertLess(shared.index("NetworkAccessCard(networkGrant,"), shared.index("ServersCard(network"))
+        self.assertLess(shared.index("NetworkAccessCard(networkGrant,"), shared.index("AgentsCard(network"))
+        self.assertIn("grants.revoke(client)", source)
+        self.assertIn("grants.grant(client)", source)
 
     def test_on_device_tab_keeps_model_and_runtime_management(self):
         self.assertIn("SettingsTab.ON_DEVICE -> OnDeviceTab(onDevice, ::tr)", read("AppScreen.kt"))
@@ -150,15 +150,37 @@ class Issue50SettingsTabsTest(unittest.TestCase):
             "Test the model here under Try it",
             "LocalChat ist optional",
             "LocalChat is optional",
-            "Der Netzwerkzugriff ist derzeit auf explizit freigegebenes LocalChat beschränkt.",
-            "Network access is currently restricted to explicitly authorized LocalChat.",
+            "Netzwerkzugriff braucht eine ausdrückliche Freigabe für jede installierte Client-App und ihre aktuelle Signatur.",
+            "Network access requires explicit approval for each installed client app and its current signing identity.",
+            "Andere kompatible Apps können lokale Modelle unabhängig davon nutzen.",
+            "Other compatible apps can use local models independently.",
+            "zum Beispiel LocalChat",
+            "such as LocalChat",
+            "App-Zugriff",
+            "App access",
+            "Client-Paketname",
+            "Client package name",
+            "Servers and agents receive messages only for explicitly selected, authorized network requests.",
         ):
             self.assertIn(text, source)
         self.assertNotIn("Öffne LocalChat und schreibe los.", source)
         self.assertNotIn("Open LocalChat and start writing.", source)
+        self.assertNotIn("auf explizit freigegebenes LocalChat beschränkt", source)
+        self.assertNotIn("restricted to authorized LocalChat", source)
+        self.assertNotIn("restricted to explicitly authorized LocalChat", source)
+        self.assertNotIn("Derzeit kann nur LocalChat diese Freigabe erhalten.", source)
+        self.assertNotIn("Currently only LocalChat can receive this grant.", source)
         readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("no chat app is required", readme)
-        self.assertIn("other clients cannot use these network profiles yet", readme)
+        for text in (
+            "no chat app is required",
+            "TaskOS     Personal Library     LocalChat     Other compatible apps",
+            "another model copy",
+            "on-device inference for compatible clients independently of LocalChat",
+            "The optional local HTTP API has its own token.",
+            "Network inference requires an explicit owner grant to each installed client package and its current signing identity.",
+        ):
+            self.assertIn(text, readme)
+        self.assertNotIn("other clients cannot use these network profiles yet", readme)
 
     def test_saved_settings_and_credentials_are_not_migrated(self):
         source = read("LanInferenceProvider.kt") + read("NetworkServers.kt")
