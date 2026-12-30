@@ -6,6 +6,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 
 @Composable
@@ -33,6 +34,9 @@ private fun TryCard(state: OnDeviceViewModel, tr: Tr) = TabCard(tr("Ausprobieren
         enabled = current != null && prompt.isNotBlank() && !state.busy && state.memoryFit(current) != MemoryFit.TOO_LARGE,
         onClick = { current?.let { state.generate(it, prompt) } },
     ) { Text(tr("Frage stellen", "Ask")) }
-    state.response?.let { Text(it.ifBlank { tr("(Leere Antwort)", "(Empty response)") }, style = MaterialTheme.typography.bodyLarge) }
+    state.response?.let {
+        val answer = it.ifBlank { tr("(Leere Antwort)", "(Empty response)") }
+        Text(remember(answer) { markdownResponse(answer) }, style = MaterialTheme.typography.bodyLarge)
+    }
     if (state.asking) Hint(state.status(tr), error = state.failed)
 }

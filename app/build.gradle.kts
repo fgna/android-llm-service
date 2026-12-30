@@ -71,6 +71,8 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+    // Keep the parser compatible with minSdk 26 without core library desugaring.
+    implementation("org.commonmark:commonmark:0.21.0")
 
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.20.0")
 
