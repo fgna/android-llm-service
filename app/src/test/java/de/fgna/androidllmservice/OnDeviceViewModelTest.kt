@@ -130,13 +130,13 @@ class OnDeviceViewModelTest {
         // The factory of the view model can still hold the application of an earlier test.
         val shownApp = shown.getApplication<Application>()
         java.io.File(shownApp.noBackupFilesDir, "models").apply { mkdirs() }.resolve("m.litertlm").writeText("model")
-        compose.onNodeWithText("Servers").performClick()
+        compose.onNodeWithText("Servers & agents").performClick()
         compose.onNodeWithText("Help").performClick()
         compose.onNodeWithText("Model on the phone").assertExists()
-        compose.onNodeWithText("Servers").assertDoesNotExist()
+        compose.onNodeWithText("Servers & agents").assertDoesNotExist()
         compose.onNodeWithText("Back").performClick()
-        compose.onNodeWithText("Your servers").assertExists()
-        compose.onNodeWithText("Phone").performClick()
+        compose.onNodeWithText("Server connections").assertExists()
+        compose.onNodeWithText("Local models").performClick()
         compose.onNodeWithText("Ask").assertDoesNotExist() // There is nothing to ask yet.
         shown.activate(ModelStore(shownApp).all().single())
         shown.prompt = "My question"
